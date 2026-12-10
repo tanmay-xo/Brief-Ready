@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady",
+  "description": "Turn vague client messages into grounded, editable project briefs, deliverables checklists, and ranked clarification questions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
