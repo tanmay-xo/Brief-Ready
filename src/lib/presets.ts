@@ -10,9 +10,21 @@ export interface DemoPreset {
 export const DEMO_PRESETS: DemoPreset[] = [
   {
     id: "vague-website",
-    label: "Sample Brief",
+    label: "Website",
     shortTag: "Web · Subjective",
-    text: "Build a modern website quickly. Make it look premium and add some AI features.",
+    text: "Build a modern website quickly. Make it look premium and add some smart features.",
+  },
+  {
+    id: "vague-mobile-app",
+    label: "Mobile App",
+    shortTag: "App · Open Scope",
+    text: "Need a simple delivery app like Uber ASAP. Budget is flexible and we will finalize screens later.",
+  },
+  {
+    id: "hinglish-whatsapp",
+    label: "Casual Chat",
+    shortTag: "Chat · Hinglish",
+    text: "Bhai ek sasta aur modern shop website jaldi bana do, baad mein dekhenge features aur budget.",
   },
 ];
 

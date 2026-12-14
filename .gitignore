@@ -8,3 +8,6 @@ coverage/
 !.env.example
 .briefready-data/
 .aistudio/
+metadata.json
+firebase-blueprint.json
+bun.lock

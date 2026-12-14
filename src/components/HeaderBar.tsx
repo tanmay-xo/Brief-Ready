@@ -1,6 +1,5 @@
 import { motion } from "motion/react";
 import {
-  ArrowLeft,
   BarChart3,
   Briefcase,
   Check,
@@ -45,11 +44,11 @@ export function HeaderBar({
   const isFreelancerWorkspace = viewMode === "workspace" && activeRole === "freelancer";
   const isClientWorkspace = viewMode === "workspace" && activeRole === "client";
 
-  const currentViewLabel = isLanding
-    ? t("nav.overview")
-    : isFreelancerWorkspace
+  const currentViewLabel = isFreelancerWorkspace
     ? t("nav.freelancerView")
-    : t("nav.clientView");
+    : isClientWorkspace
+    ? t("nav.clientView")
+    : null;
 
   const pipelineSteps: Array<{ num: string; label: string; stage: PipelineStage }> = [
     { num: "01", label: t("nav.step1"), stage: 1 },
@@ -58,43 +57,39 @@ export function HeaderBar({
   ];
 
   return (
-    <header
-      className={
-        isLanding
-          ? "bg-transparent border-b border-[var(--border-soft)]"
-          : "bg-[var(--bg-card)] border-b border-[var(--border-hairline)]"
-      }
-    >
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-        {/* Left: Brand + Visible Current View Label */}
+    <header className="navbar-liquid-glass">
+      <div className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        {/* Left: Brand (redirects to main page) + Workspace Role Indicator */}
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onGoLanding}
+            title="BRIEFREADY"
+            aria-label="BRIEFREADY"
             className="text-left cursor-pointer group"
           >
-            <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--ink-primary)] font-mono-tabular group-hover:text-[var(--accent-cobalt)] transition-colors">
+            <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--on-primary)] font-mono-tabular group-hover:opacity-85 transition-opacity whitespace-nowrap shrink-0">
               BRIEFREADY
             </h1>
           </button>
 
-          <span
-            aria-live="polite"
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-              isFreelancerWorkspace
-                ? "bg-[var(--soft)] text-[var(--primary)] border-[var(--line)]"
-                : isClientWorkspace
-                ? "bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)] border-[var(--status-confirmed-border)]"
-                : "bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border-soft)]"
-            }`}
-          >
-            {isFreelancerWorkspace ? (
-              <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            ) : isClientWorkspace ? (
-              <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            ) : null}
-            <span>{currentViewLabel}</span>
-          </span>
+          {currentViewLabel && (
+            <span
+              aria-live="polite"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${
+                isFreelancerWorkspace
+                  ? "bg-[color-mix(in_srgb,var(--soft)_20%,transparent)] text-[var(--on-primary)] border-[color-mix(in_srgb,var(--soft)_38%,transparent)]"
+                  : "bg-[color-mix(in_srgb,var(--ok)_32%,transparent)] text-[var(--on-primary)] border-[color-mix(in_srgb,var(--bg)_28%,transparent)]"
+              }`}
+            >
+              {isFreelancerWorkspace ? (
+                <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>{currentViewLabel}</span>
+            </span>
+          )}
         </div>
 
         {/* Right: Role Switcher + Language Button + Contextual Controls */}
@@ -102,12 +97,18 @@ export function HeaderBar({
           {isLanding && (
             <nav
               aria-label="Landing sections"
-              className="hidden md:flex items-center gap-5 text-xs font-semibold text-[var(--ink-secondary)] mr-1"
+              className="hidden md:flex items-center gap-5 text-xs font-semibold text-[color-mix(in_srgb,var(--bg)_82%,transparent)] mr-1"
             >
-              <a href="#compare" className="hover:text-[var(--ink-primary)] whitespace-nowrap">
+              <a
+                href="#compare"
+                className="hover:text-[var(--on-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
                 {t("nav.beforeAfter")}
               </a>
-              <a href="#faq" className="hover:text-[var(--ink-primary)] whitespace-nowrap">
+              <a
+                href="#faq"
+                className="hover:text-[var(--on-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
                 {t("nav.faq")}
               </a>
             </nav>
@@ -117,31 +118,34 @@ export function HeaderBar({
           <div
             role="group"
             aria-label="Switch between Client and Freelancer views"
-            className="inline-flex items-center p-1 rounded-full bg-[var(--soft)] border border-[var(--line)]"
+            className="navbar-glass-segment inline-flex items-center p-1 rounded-full"
           >
             <button
               type="button"
               aria-pressed={isClientWorkspace}
               onClick={() => onSelectRole("client")}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 isClientWorkspace
-                  ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                  : "text-[var(--ink)] hover:text-[var(--primary)]"
+                  ? "bg-[var(--on-primary)] text-[var(--ink)] shadow-sm"
+                  : "text-[color-mix(in_srgb,var(--bg)_88%,transparent)] hover:text-[var(--on-primary)]"
               }`}
             >
               {t("nav.client")}
             </button>
-            <span className="text-[var(--line)] text-xs select-none px-0.5" aria-hidden="true">
+            <span
+              className="text-[color-mix(in_srgb,var(--bg)_30%,transparent)] text-xs select-none px-0.5"
+              aria-hidden="true"
+            >
               |
             </span>
             <button
               type="button"
               aria-pressed={isFreelancerWorkspace}
               onClick={() => onSelectRole("freelancer")}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 isFreelancerWorkspace
-                  ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                  : "text-[var(--ink)] hover:text-[var(--primary)]"
+                  ? "bg-[var(--on-primary)] text-[var(--ink)] shadow-sm"
+                  : "text-[color-mix(in_srgb,var(--bg)_88%,transparent)] hover:text-[var(--on-primary)]"
               }`}
             >
               {t("nav.freelancer")}
@@ -153,9 +157,12 @@ export function HeaderBar({
             type="button"
             onClick={onOpenLanguage}
             aria-label={`${t("lang.button")}: ${currentLanguageOption.nativeName}`}
-            className="editorial-btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="navbar-glass-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Globe className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" aria-hidden="true" />
+            <Globe
+              className="w-3.5 h-3.5 text-[color-mix(in_srgb,var(--ok)_42%,var(--bg))] shrink-0"
+              aria-hidden="true"
+            />
             <span>{currentLanguageOption.nativeName}</span>
           </button>
 
@@ -169,8 +176,8 @@ export function HeaderBar({
               }
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                 freelancerView === "dashboard"
-                  ? "editorial-btn-primary"
-                  : "editorial-btn-ghost"
+                  ? "navbar-glass-btn-active"
+                  : "navbar-glass-btn"
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -186,22 +193,11 @@ export function HeaderBar({
             <button
               type="button"
               onClick={onOpenHelp}
-              className="text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-xs font-semibold text-[color-mix(in_srgb,var(--bg)_84%,transparent)] hover:text-[var(--on-primary)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               aria-label={t("nav.guide")}
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{t("nav.guide")}</span>
-            </button>
-          )}
-
-          {!isLanding && (
-            <button
-              type="button"
-              onClick={onGoLanding}
-              className="editorial-btn-ghost inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{t("nav.overview")}</span>
             </button>
           )}
         </div>
@@ -209,7 +205,7 @@ export function HeaderBar({
 
       {/* Streamlined Hairline Progress Bar — Guided Client flow */}
       {isClientWorkspace && (
-        <div className="border-t border-[var(--border-soft)] bg-[var(--surface)]">
+        <div className="relative z-10 navbar-liquid-subbar">
           <nav
             aria-label="Client brief steps"
             className="max-w-[1360px] mx-auto px-4 sm:px-6 py-2"
@@ -225,10 +221,10 @@ export function HeaderBar({
                       aria-current={isCurrent ? "step" : undefined}
                       className={`relative inline-flex items-center gap-1.5 py-1 whitespace-nowrap transition-colors ${
                         isCurrent
-                          ? "text-[var(--accent-cobalt)] font-bold"
+                          ? "text-[var(--on-primary)] font-bold"
                           : isCompleted
-                          ? "text-[var(--status-confirmed-text)] font-semibold"
-                          : "text-[var(--ink-secondary)]"
+                          ? "text-[var(--status-confirmed-on-dark)] font-semibold"
+                          : "text-[color-mix(in_srgb,var(--bg)_66%,transparent)]"
                       }`}
                     >
                       {isCompleted && !isCurrent ? (
@@ -241,12 +237,15 @@ export function HeaderBar({
                         <motion.span
                           layoutId="pipelineActiveUnderline"
                           transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                          className="absolute left-0 right-0 -bottom-0.5 h-[2px] bg-[var(--accent-cobalt)]"
+                          className="absolute left-0 right-0 -bottom-0.5 h-[2px] bg-[var(--on-primary)] rounded-full"
                         />
                       )}
                     </span>
                     {index < pipelineSteps.length - 1 && (
-                      <span className="text-[var(--line)] select-none" aria-hidden="true">
+                      <span
+                        className="text-[color-mix(in_srgb,var(--bg)_36%,transparent)] select-none"
+                        aria-hidden="true"
+                      >
                         →
                       </span>
                     )}

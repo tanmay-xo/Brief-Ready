@@ -19,6 +19,22 @@ export interface DefinitionChecklistItem {
   defined: boolean;
 }
 
+export interface PredictiveWordChip {
+  id: string;
+  label: string;
+  /** Complete resulting draft text if the user taps this chip */
+  applyText: string;
+}
+
+export interface SmartComposePrediction {
+  /** Exact suffix to render as inline ghost text immediately after the user's cursor (Tab accepts all) */
+  inlineGhost: string;
+  /** Exact suffix for just the next word / current word completion (ArrowRight accepts word) */
+  nextWordGhost: string;
+  /** Clickable next-word / next-phrase predictive chips */
+  nextWordChips: PredictiveWordChip[];
+}
+
 export interface ProgressiveSuggestionResult {
   stageLabel: string;
   stageHint: string;
@@ -27,6 +43,7 @@ export interface ProgressiveSuggestionResult {
   checklist: DefinitionChecklistItem[];
   suggestions: StatementSuggestion[];
   refinementChips: RefinementChip[];
+  smartCompose: SmartComposePrediction;
 }
 
 type ProjectCategory =
@@ -794,6 +811,459 @@ export function appendRefinementToDraft(currentDraft: string, addition: string):
   return ensurePeriod(normalizeSentenceJoin(trimmed, addition));
 }
 
+const WORD_COMPLETION_LEXICON: Array<{
+  word: string;
+  continuation?: string;
+  priority: number;
+}> = [
+  // Project types & platforms
+  { word: "website", continuation: "with 5 responsive pages, contact form, budget Rs 20,000, needed in 2 weeks.", priority: 100 },
+  { word: "ecommerce", continuation: "website with product catalog, shopping cart, UPI/card payment, budget Rs 35,000, needed in 3 weeks.", priority: 99 },
+  { word: "mobile", continuation: "app for Android and iOS with 6 core screens, login, budget Rs 45,000, needed in 4 weeks.", priority: 98 },
+  { word: "landing", continuation: "page with 5 responsive sections, lead form, budget Rs 12,000, needed in 7 days.", priority: 97 },
+  { word: "portfolio", continuation: "website with 4 responsive pages, project gallery, contact form, budget Rs 14,000, needed in 10 days.", priority: 96 },
+  { word: "dashboard", continuation: "web app with role-based login, tables, search/filter, budget Rs 45,000, needed in 4 weeks.", priority: 95 },
+  { word: "booking", continuation: "website with 5 mobile-friendly pages, online booking form, budget Rs 20,000, needed in 2 weeks.", priority: 94 },
+  { word: "logo", continuation: "with 3 initial concepts, 2 revision rounds, SVG/PNG source files, budget Rs 8,000, needed in 5 days.", priority: 93 },
+  { word: "branding", continuation: "kit with logo, color palette, typography, and social media assets, budget Rs 15,000, needed in 7 days.", priority: 92 },
+  { word: "application", continuation: "for Android and iOS with user login and core workflow, budget Rs 45,000, needed in 4 weeks.", priority: 91 },
+  { word: "shopify", continuation: "store with product catalog, cart, payment gateway, budget Rs 30,000, needed in 2 weeks.", priority: 90 },
+  { word: "wordpress", continuation: "website with 5 editable pages, contact form, basic SEO, budget Rs 18,000, needed in 10 days.", priority: 89 },
+  { word: "restaurant", continuation: "website with menu, online table booking, gallery, and WhatsApp button, budget Rs 20,000, needed in 2 weeks.", priority: 88 },
+  { word: "clinic", continuation: "website with doctor profiles, appointment booking, and WhatsApp support, budget Rs 22,000, needed in 2 weeks.", priority: 87 },
+  { word: "business", continuation: "website with 5 mobile-friendly pages, contact form, budget Rs 20,000, needed in 2 weeks.", priority: 86 },
+  { word: "online", continuation: "store with product catalog, cart, and UPI/card payment, budget Rs 35,000, needed in 3 weeks.", priority: 85 },
+  { word: "android", continuation: "and iOS mobile app with 6 core screens, budget Rs 45,000, needed in 4 weeks.", priority: 84 },
+  // Starters
+  { word: "build", continuation: "a 5-page responsive website with contact form, budget Rs 20,000, needed in 2 weeks.", priority: 83 },
+  { word: "make", continuation: "me a 5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.", priority: 82 },
+  { word: "create", continuation: "a 5-page responsive website with contact form, budget Rs 20,000, needed in 2 weeks.", priority: 81 },
+  { word: "design", continuation: "a clean brand logo with 3 concepts and 2 revision rounds, budget Rs 8,000, needed in 5 days.", priority: 80 },
+  { word: "develop", continuation: "a mobile app for Android and iOS with 6 screens, budget Rs 45,000, needed in 4 weeks.", priority: 79 },
+  { word: "need", continuation: "a 5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.", priority: 78 },
+  { word: "want", continuation: "a 5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.", priority: 77 },
+  { word: "looking", continuation: "for a freelancer to build a 5-page website, budget Rs 20,000, needed in 2 weeks.", priority: 76 },
+  { word: "redesign", continuation: "my existing 5-page website to be mobile-friendly, budget Rs 18,000, needed in 2 weeks.", priority: 75 },
+  // Features & scope words
+  { word: "responsive", continuation: "5-page website with contact form and WhatsApp button", priority: 74 },
+  { word: "mobile-friendly", continuation: "pages with contact form and basic SEO", priority: 73 },
+  { word: "payment", continuation: "gateway integration (UPI/card) and order notifications", priority: 72 },
+  { word: "payments", continuation: "via UPI/card and automated order confirmation", priority: 71 },
+  { word: "whatsapp", continuation: "button and instant inquiry form", priority: 70 },
+  { word: "contact", continuation: "form, WhatsApp button, and Google Maps", priority: 69 },
+  { word: "admin", continuation: "dashboard to manage orders, users, and content", priority: 68 },
+  { word: "login", continuation: "with email/phone OTP and user profile", priority: 67 },
+  { word: "authentication", continuation: "for customers and admin users", priority: 66 },
+  { word: "checkout", continuation: "with shopping cart and UPI/card payment", priority: 65 },
+  { word: "catalog", continuation: "with search, filters, and shopping cart", priority: 64 },
+  { word: "tracking", continuation: "with real-time status updates and notifications", priority: 63 },
+  { word: "notifications", continuation: "via email and WhatsApp", priority: 62 },
+  { word: "appointment", continuation: "booking calendar with slot confirmation", priority: 61 },
+  { word: "revisions", continuation: "rounds included before final handover", priority: 60 },
+  { word: "revision", continuation: "rounds and full source file handover", priority: 59 },
+  { word: "features", continuation: "like user login, contact form, and admin panel", priority: 58 },
+  { word: "pages", continuation: "(Home, About, Services, Work, Contact)", priority: 57 },
+  { word: "screens", continuation: "for Android and iOS with clean navigation", priority: 56 },
+  // Commercial & timeline terms
+  { word: "budget", continuation: "Rs 20,000, needed in 2 weeks with 2 revision rounds.", priority: 72 },
+  { word: "deadline", continuation: "in 2 weeks with 2 revision rounds.", priority: 71 },
+  { word: "timeline", continuation: "of 2 weeks with weekly progress updates.", priority: 70 },
+  { word: "needed", continuation: "in 2 weeks with 2 revision rounds.", priority: 69 },
+  { word: "delivery", continuation: "within 2 weeks including full source handover.", priority: 68 },
+  { word: "within", continuation: "2 weeks with 2 revision rounds.", priority: 67 },
+  { word: "including", continuation: "2 revision rounds and full source file handover.", priority: 66 },
+  { word: "deliverables", continuation: "with source files and deployment support.", priority: 65 },
+  { word: "weeks", continuation: "with 2 revision rounds.", priority: 64 },
+  { word: "days", continuation: "with 2 revision rounds.", priority: 63 },
+  // Hinglish helpers
+  { word: "mujhe", continuation: "ek 5-page business website chahiye, budget Rs 20,000, 2 weeks mein.", priority: 75 },
+  { word: "chahiye", continuation: "with 5 responsive pages, contact form, budget Rs 20,000, needed in 2 weeks.", priority: 74 },
+  { word: "dukaan", continuation: "ke liye ecommerce website with catalog, UPI payment, budget Rs 30,000, 3 weeks mein.", priority: 73 },
+  { word: "banwana", continuation: "hai with 5 mobile-friendly pages, budget Rs 20,000, needed in 2 weeks.", priority: 72 },
+];
+
+function extractFirstWordToken(ghost: string): string {
+  if (!ghost) return "";
+  const match = ghost.match(/^(\s*\S+\s?)/);
+  return match ? match[1] : ghost;
+}
+
+function buildMissingContinuation(intent: ParsedClientIntent): string {
+  const parts: string[] = [];
+
+  if (!intent.hasScopeSize) {
+    if (intent.category === "app") {
+      parts.push("for Android and iOS with 6 core screens");
+    } else if (intent.category === "logo") {
+      parts.push("with 3 concepts and SVG/PNG source files");
+    } else if (intent.category === "landing") {
+      parts.push("with 5 responsive sections");
+    } else {
+      parts.push("with 5 mobile-friendly pages");
+    }
+  }
+
+  if (!intent.hasFeatures) {
+    if (intent.category === "ecommerce") {
+      parts.push("product catalog, shopping cart, and UPI/card payment");
+    } else if (intent.category === "app") {
+      parts.push("user login, push notifications, and core workflow");
+    } else if (intent.category === "booking") {
+      parts.push("online booking form, gallery, and WhatsApp button");
+    } else if (intent.category === "dashboard") {
+      parts.push("role-based login, data tables, and CSV export");
+    } else if (intent.category === "logo") {
+      parts.push("color and monochrome versions");
+    } else {
+      parts.push("contact form and WhatsApp button");
+    }
+  }
+
+  if (!intent.hasBudget) {
+    const budget =
+      intent.category === "logo"
+        ? "budget Rs 8,000"
+        : intent.category === "app"
+        ? "budget Rs 45,000"
+        : intent.category === "ecommerce"
+        ? "budget Rs 35,000"
+        : "budget Rs 20,000";
+    parts.push(budget);
+  }
+
+  if (!intent.hasTimeline) {
+    const timeline =
+      intent.category === "logo"
+        ? "needed in 5 days"
+        : intent.category === "app"
+        ? "needed in 4 weeks"
+        : "needed in 2 weeks";
+    parts.push(timeline);
+  }
+
+  if (parts.length === 0 && !intent.hasRevisionProtection) {
+    parts.push("including 2 revision rounds and full file handover");
+  }
+
+  if (parts.length === 0) return "";
+
+  const first = parts[0];
+  const rest = parts.slice(1);
+  if (rest.length === 0) return `${first}.`;
+
+  // Connect seamlessly: if first doesn't start with preposition and second is features, join with ", "
+  const joined = [first, ...rest].join(", ");
+  return `${joined}.`;
+}
+
+function formatSmartJoin(rawInput: string, continuation: string): string {
+  const cleanCont = continuation.trim();
+  if (!cleanCont) return "";
+
+  const endsWithSpace = /\s$/.test(rawInput);
+  const trimmedRight = rawInput.trimEnd();
+  const lastWord = (trimmedRight.match(/([a-zA-Z0-9'-]+)[,.!?]*$/)?.[1] ?? "").toLowerCase();
+  const firstContWord = (cleanCont.match(/^([a-zA-Z0-9'-]+)/)?.[1] ?? "").toLowerCase();
+
+  // Avoid duplicate boundary word ("with with", "for for", "budget budget", "in in")
+  let adjusted = cleanCont;
+  if (lastWord && firstContWord && lastWord === firstContWord) {
+    adjusted = cleanCont.slice(firstContWord.length).trimStart();
+    if (!adjusted) return "";
+  }
+
+  // Avoid ", with" if raw already ends with comma or conjunction
+  const endsWithCommaOrPrep = /(?:,|\b(?:with|for|and|in|by|of|to|a|an|ek|my|our|rs\.?|inr|₹|\$))$/i.test(
+    trimmedRight
+  );
+
+  let prefix = endsWithSpace ? "" : " ";
+  if (
+    !endsWithCommaOrPrep &&
+    /^(budget|needed|launch|delivery|including)\b/i.test(adjusted) &&
+    !trimmedRight.endsWith(",") &&
+    !trimmedRight.endsWith(".")
+  ) {
+    prefix = endsWithSpace ? ", " : ", ";
+    if (endsWithSpace) {
+      // Don't create " , " — simply keep space without awkward leading comma
+      prefix = "";
+    }
+  }
+
+  return `${prefix}${adjusted}`;
+}
+
+function buildChipApplyText(rawInput: string, phrase: string, replacePartialWord: boolean): string {
+  if (replacePartialWord) {
+    const replaced = rawInput.replace(/([a-zA-Z0-9'-]+)$/, phrase);
+    return `${replaced} `;
+  }
+  const trimmed = rawInput.trimEnd();
+  if (!trimmed) return `${phrase} `;
+  const sep = /\s$/.test(rawInput) ? "" : " ";
+  return `${rawInput}${sep}${phrase} `;
+}
+
+export function getSmartComposePrediction(
+  rawInput: string,
+  intentArg?: ParsedClientIntent,
+  topSuggestionText?: string
+): SmartComposePrediction {
+  const empty: SmartComposePrediction = {
+    inlineGhost: "",
+    nextWordGhost: "",
+    nextWordChips: [],
+  };
+
+  if (!rawInput || rawInput.trim().length === 0) {
+    return empty;
+  }
+
+  // Don't predict if the user just ended with terminal punctuation
+  if (/[.!?]\s*$/.test(rawInput)) {
+    return empty;
+  }
+
+  const intent = intentArg ?? parseClientIntent(rawInput);
+  const endsWithSpace = /\s$/.test(rawInput);
+  const trimmed = rawInput.trimEnd();
+  const lowerTrimmed = trimmed.toLowerCase();
+
+  // 1. If the user is actively typing a partial word (no trailing space)
+  if (!endsWithSpace) {
+    const partialMatch = rawInput.match(/([a-zA-Z][a-zA-Z-]{1,20})$/);
+    if (partialMatch) {
+      const partial = partialMatch[1];
+      const partialLower = partial.toLowerCase();
+      const beforePartial = rawInput.slice(0, rawInput.length - partial.length);
+      const prevWord = (beforePartial.trimEnd().match(/([a-zA-Z]+)$/)?.[1] ?? "").toLowerCase();
+
+      // Match against lexicon for words that strictly extend what the user typed
+      const lexiconMatches = WORD_COMPLETION_LEXICON.filter(
+        (entry) =>
+          entry.word.startsWith(partialLower) &&
+          entry.word.length > partialLower.length
+      ).sort((a, b) => {
+        // Boost words that fit the preceding word context
+        const aBoost =
+          (prevWord === "an" && /^[aeiou]/.test(a.word) ? 30 : 0) +
+          (prevWord === "a" && !/^[aeiou]/.test(a.word) ? 20 : 0) +
+          ((prevWord === "with" || prevWord === "and") && a.priority <= 74 ? 25 : 0);
+        const bBoost =
+          (prevWord === "an" && /^[aeiou]/.test(b.word) ? 30 : 0) +
+          (prevWord === "a" && !/^[aeiou]/.test(b.word) ? 20 : 0) +
+          ((prevWord === "with" || prevWord === "and") && b.priority <= 74 ? 25 : 0);
+        return b.priority + bBoost - (a.priority + aBoost);
+      });
+
+      if (lexiconMatches.length > 0) {
+        const best = lexiconMatches[0];
+        const wordRemainder = best.word.slice(partial.length);
+
+        // Build contextual tail after completing the word
+        const simulatedIntent = parseClientIntent(`${beforePartial}${best.word}`);
+        const dynamicTail =
+          simulatedIntent.hasType &&
+          (simulatedIntent.hasBudget || simulatedIntent.hasTimeline || simulatedIntent.hasFeatures)
+            ? buildMissingContinuation(simulatedIntent)
+            : best.continuation ?? buildMissingContinuation(simulatedIntent);
+
+        const tail = dynamicTail ? ` ${dynamicTail}` : "";
+        const inlineGhost = `${wordRemainder}${tail}`;
+        const nextWordGhost = `${wordRemainder} `;
+
+        const chips: PredictiveWordChip[] = lexiconMatches.slice(0, 4).map((m) => ({
+          id: `pred-word-${m.word}`,
+          label: m.word,
+          applyText: buildChipApplyText(rawInput, m.word, true),
+        }));
+
+        return { inlineGhost, nextWordGhost, nextWordChips: chips };
+      }
+
+      // If the user finished a full known word (exact match, no trailing space yet),
+      // predict the next phrase cleanly with a leading space!
+    }
+  }
+
+  // 2. Context-aware next-word & Smart Compose continuation (after a complete word or space)
+  let predictedPhrase = "";
+  let chipCandidates: string[] = [];
+
+  if (/^(?:i|we)$/i.test(lowerTrimmed)) {
+    predictedPhrase = "need a 5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.";
+    chipCandidates = ["need a website", "want an ecommerce store", "need a mobile app", "want a logo"];
+  } else if (/(?:^|\s)(?:i|we)\s+(?:need|want|would\s+like)$/i.test(lowerTrimmed) || /^(?:make|build|create|design|develop|need|want)(?:\s+me)?$/i.test(lowerTrimmed)) {
+    predictedPhrase = "a 5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.";
+    chipCandidates = ["a website", "an ecommerce store", "a mobile app", "a landing page"];
+  } else if (/(?:^|\s)looking$/i.test(lowerTrimmed)) {
+    predictedPhrase = "for a 5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.";
+    chipCandidates = ["for a website", "for a mobile app", "for an ecommerce store", "for a logo"];
+  } else if (/(?:^|\s)(?:mujhe|humein)$/i.test(lowerTrimmed)) {
+    predictedPhrase = "ek 5-page business website chahiye, budget Rs 20,000, 2 weeks mein.";
+    chipCandidates = ["ek website", "ek ecommerce store", "ek mobile app", "ek logo"];
+  } else if (/(?:^|\s)(?:a|an|ek|looking\s+for\s+a|looking\s+for\s+an|need\s+a|want\s+a|build\s+a|make\s+me\s+a)$/i.test(lowerTrimmed) && !intent.hasType) {
+    const wantsVowel = /\ban$/i.test(lowerTrimmed);
+    predictedPhrase = wantsVowel
+      ? "ecommerce website with product catalog, cart, UPI/card payment, budget Rs 35,000, needed in 3 weeks."
+      : "5-page business website with contact form, budget Rs 20,000, needed in 2 weeks.";
+    chipCandidates = wantsVowel
+      ? ["ecommerce store", "online booking site", "Android & iOS app", "admin dashboard"]
+      : ["website", "mobile app", "landing page", "logo"];
+  } else if (/(?:^|\s)for$/i.test(lowerTrimmed)) {
+    const rest = buildMissingContinuation(intent);
+    predictedPhrase = rest ? `my business ${rest}` : "my business.";
+    chipCandidates = ["my business", "my online store", "my restaurant", "my clinic"];
+  } else if (/(?:^|\s)for\s+(?:my|our|a|an)$/i.test(lowerTrimmed)) {
+    const rest = buildMissingContinuation(intent);
+    predictedPhrase = rest ? `business ${rest}` : "business.";
+    chipCandidates = ["business", "online store", "restaurant", "startup"];
+  } else if (/(?:^|\s)(?:with|including|featuring)$/i.test(lowerTrimmed)) {
+    if (intent.category === "ecommerce") {
+      predictedPhrase = "product catalog, shopping cart, and UPI/card payment, budget Rs 35,000, needed in 3 weeks.";
+      chipCandidates = ["product catalog", "shopping cart", "UPI/card payment", "admin panel"];
+    } else if (intent.category === "app") {
+      predictedPhrase = "user login, live order tracking, and push notifications, budget Rs 45,000, needed in 4 weeks.";
+      chipCandidates = ["user login", "live tracking", "UPI/card payment", "push notifications"];
+    } else if (intent.category === "logo") {
+      predictedPhrase = "3 initial concepts, 2 revision rounds, and SVG/PNG source files, budget Rs 8,000, needed in 5 days.";
+      chipCandidates = ["3 initial concepts", "2 revision rounds", "SVG/PNG source files", "brand color kit"];
+    } else if (intent.category === "booking") {
+      predictedPhrase = "online booking calendar, service menu, and WhatsApp confirmation, budget Rs 20,000, needed in 2 weeks.";
+      chipCandidates = ["booking calendar", "WhatsApp confirmation", "UPI advance payment", "service gallery"];
+    } else {
+      predictedPhrase = "5 mobile-friendly pages, contact form, and WhatsApp button, budget Rs 20,000, needed in 2 weeks.";
+      chipCandidates = ["5 responsive pages", "contact form", "WhatsApp button", "online payments"];
+    }
+  } else if (/(?:^|\s)and$/i.test(lowerTrimmed)) {
+    if (intent.category === "app") {
+      predictedPhrase = "push notifications, budget Rs 45,000, needed in 4 weeks.";
+      chipCandidates = ["iOS support", "push notifications", "admin panel", "online payments"];
+    } else if (intent.category === "ecommerce") {
+      predictedPhrase = "UPI/card payment, budget Rs 35,000, needed in 3 weeks.";
+      chipCandidates = ["UPI/card payment", "order tracking", "admin dashboard", "WhatsApp support"];
+    } else {
+      predictedPhrase = "WhatsApp button, budget Rs 20,000, needed in 2 weeks.";
+      chipCandidates = ["WhatsApp button", "contact form", "online payments", "2 revision rounds"];
+    }
+  } else if (/(?:^|\s)budget(?:\s+(?:is|of|around))?$/i.test(lowerTrimmed)) {
+    const amt =
+      intent.category === "logo"
+        ? "Rs 8,000"
+        : intent.category === "app"
+        ? "Rs 45,000"
+        : intent.category === "ecommerce"
+        ? "Rs 35,000"
+        : "Rs 20,000";
+    predictedPhrase = intent.hasTimeline
+      ? `${amt} with 2 revision rounds.`
+      : `${amt}, needed in 2 weeks.`;
+    chipCandidates = ["Rs 15,000", "Rs 25,000", "Rs 50,000", "$500"];
+  } else if (/(?:^|\s)(?:rs\.?|inr|₹)$/i.test(lowerTrimmed)) {
+    const amt =
+      intent.category === "logo"
+        ? "8,000"
+        : intent.category === "app"
+        ? "45,000"
+        : intent.category === "ecommerce"
+        ? "35,000"
+        : "20,000";
+    predictedPhrase = intent.hasTimeline ? `${amt} with 2 revision rounds.` : `${amt}, needed in 2 weeks.`;
+    chipCandidates = ["15,000", "25,000", "50,000", "1,00,000"];
+  } else if (/(?:^|\s)(?:needed|delivery|deadline|timeline|launch)$/i.test(lowerTrimmed)) {
+    predictedPhrase = "in 2 weeks with 2 revision rounds.";
+    chipCandidates = ["in 1 week", "in 2 weeks", "in 3 weeks", "in 1 month"];
+  } else if (/(?:^|\s)(?:in|within)$/i.test(lowerTrimmed)) {
+    predictedPhrase = "2 weeks with 2 revision rounds.";
+    chipCandidates = ["7 days", "2 weeks", "3 weeks", "1 month"];
+  } else if (/(?:^|\s)by$/i.test(lowerTrimmed)) {
+    predictedPhrase = "end of this month with 2 revision rounds.";
+    chipCandidates = ["next Friday", "end of this month", "15 days", "next month"];
+  } else {
+    // Check if the top matching statement naturally starts with what the user already typed
+    if (
+      topSuggestionText &&
+      topSuggestionText.toLowerCase().startsWith(lowerTrimmed) &&
+      topSuggestionText.length > trimmed.length + 2
+    ) {
+      const exactRemainder = topSuggestionText.slice(trimmed.length);
+      const inlineGhost = endsWithSpace ? exactRemainder.replace(/^\s+/, "") : exactRemainder;
+      const nextWordGhost = extractFirstWordToken(inlineGhost);
+      const missingChips: string[] = [];
+      if (!intent.hasScopeSize) missingChips.push(intent.category === "app" ? "for Android & iOS" : "with 5 pages");
+      if (!intent.hasFeatures) missingChips.push(intent.category === "ecommerce" ? "with UPI/card payment" : "with contact form");
+      if (!intent.hasBudget) missingChips.push(intent.category === "app" ? "budget Rs 45,000" : "budget Rs 20,000");
+      if (!intent.hasTimeline) missingChips.push("needed in 2 weeks");
+      if (missingChips.length < 4 && !intent.hasRevisionProtection) missingChips.push("with 2 revision rounds");
+
+      return {
+        inlineGhost,
+        nextWordGhost,
+        nextWordChips: missingChips.slice(0, 4).map((label, idx) => ({
+          id: `pred-ctx-${idx}-${label}`,
+          label,
+          applyText: buildChipApplyText(rawInput, label, false),
+        })),
+      };
+    }
+
+    // General missing-piece continuation
+    predictedPhrase = buildMissingContinuation(intent);
+    if (!intent.hasType) {
+      chipCandidates = ["website", "ecommerce store", "mobile app", "logo"];
+    } else {
+      if (!intent.hasScopeSize) {
+        chipCandidates.push(
+          intent.category === "app"
+            ? "for Android & iOS"
+            : intent.category === "logo"
+            ? "with 3 concepts"
+            : "with 5 pages"
+        );
+      }
+      if (!intent.hasFeatures) {
+        chipCandidates.push(
+          intent.category === "ecommerce"
+            ? "with cart & UPI payment"
+            : intent.category === "app"
+            ? "with login & tracking"
+            : "with contact form"
+        );
+      }
+      if (!intent.hasBudget) {
+        chipCandidates.push(
+          intent.category === "logo"
+            ? "budget Rs 8,000"
+            : intent.category === "app"
+            ? "budget Rs 45,000"
+            : "budget Rs 20,000"
+        );
+      }
+      if (!intent.hasTimeline) {
+        chipCandidates.push(intent.category === "logo" ? "needed in 5 days" : "needed in 2 weeks");
+      }
+      if (!intent.hasRevisionProtection && chipCandidates.length < 4) {
+        chipCandidates.push("with 2 revision rounds");
+      }
+    }
+  }
+
+  const inlineGhost = formatSmartJoin(rawInput, predictedPhrase);
+  const nextWordGhost = extractFirstWordToken(inlineGhost);
+  const nextWordChips: PredictiveWordChip[] = chipCandidates.slice(0, 4).map((label, idx) => ({
+    id: `pred-next-${idx}-${label}`,
+    label,
+    applyText: buildChipApplyText(rawInput, label, false),
+  }));
+
+  return {
+    inlineGhost,
+    nextWordGhost,
+    nextWordChips,
+  };
+}
+
 export function getProgressiveSuggestions(input: string): ProgressiveSuggestionResult {
   const intent = parseClientIntent(input);
 
@@ -810,31 +1280,31 @@ export function getProgressiveSuggestions(input: string): ProgressiveSuggestionR
 
   let stageLabel = "Start typing to shape your brief";
   let stageHint =
-    "Pick a full statement below or keep typing — suggestions get more specific as you add details.";
+    "Pick a full statement below or keep typing — predictions complete your next word as you type.";
 
   if (intent.trimmed.length === 0) {
-    stageLabel = "Popular clear project starters";
+    stageLabel = "Popular clear project starter";
     stageHint =
-      'Start typing (e.g. "make me a...") or tap a client-friendly statement to fill your brief.';
+      'Start typing (e.g. "make me a...") for live Smart Compose predictions, or use this quick starter.';
   } else if (!intent.hasType) {
-    stageLabel = "Complete your statement";
+    stageLabel = "Matching statement";
     stageHint =
-      "Choose what you want to build, or keep typing your project type (website, app, logo, ecommerce) to refine.";
+      "Press Tab to accept the grey Smart Compose completion, or click the matching statement below.";
   } else if (definedCount < 3) {
-    stageLabel = `Defining your ${intent.category === "unknown" ? "project" : intent.category} brief`;
+    stageLabel = `Matching ${intent.category === "unknown" ? "project" : intent.category} statement`;
     stageHint =
-      "These statements keep what you typed and fill in missing pages, features, budget, and timeline.";
+      "Press Tab to complete inline or tap a predicted next phrase as you type.";
   } else if (definedCount < 5) {
     stageLabel = "Almost fully defined";
     stageHint =
-      "Great detail so far — tap a suggestion or add the last missing piece below to lock scope.";
+      "Press Tab to finish the remaining detail or tap a predicted phrase below.";
   } else {
     stageLabel = "Well-defined brief";
     stageHint =
       "Your statement already covers project type, scope, features, budget, and deadline. Ready to check!";
   }
 
-  const suggestions = !intent.hasType
+  const rawSuggestions = !intent.hasType
     ? buildOpenEndedSuggestions(intent)
     : definedCount >= 5
     ? []
@@ -842,6 +1312,52 @@ export function getProgressiveSuggestions(input: string): ProgressiveSuggestionR
 
   const refinementChips =
     intent.trimmed.length > 0 ? buildRefinementChips(intent) : [];
+
+  const smartCompose = getSmartComposePrediction(
+    input,
+    intent,
+    rawSuggestions[0]?.text
+  );
+
+  // Keep the #1 matching statement grammatically seamless when the user is
+  // mid-word ("bui", "Build a web") or ends on a connector ("for my ", "with ", "budget ")
+  const endsMidWord =
+    input.length > 0 &&
+    !/\s$/.test(input) &&
+    smartCompose.inlineGhost.length > 0 &&
+    /^[a-zA-Z0-9]/.test(smartCompose.inlineGhost);
+  const endsWithConnector =
+    /\b(for|my|our|your|a|an|the|with|and|or|to|of|in|by|within|around|budget|price|cost|rs|inr|usd|needed|need|want|make|build|create|design|develop|ek|liye|mera|meri|chahiye|banana|banwana)\s*$/i.test(
+      input
+    );
+
+  let suggestions = rawSuggestions;
+  if (
+    input.trim().length > 0 &&
+    smartCompose.inlineGhost.length > 0 &&
+    (endsMidWord || endsWithConnector)
+  ) {
+    const seamlessText = `${input}${smartCompose.inlineGhost}`
+      .replace(/\s+/g, " ")
+      .trim();
+    const firstTag = rawSuggestions[0]?.tag ?? "Smart Compose Match";
+    const firstBenefit =
+      rawSuggestions[0]?.benefit ??
+      "Completes your current sentence with clear scope, budget & timeline";
+    const remaining = rawSuggestions.filter(
+      (s) => s.text.toLowerCase() !== seamlessText.toLowerCase()
+    );
+    suggestions = [
+      {
+        id: `smart-match-${intent.category}`,
+        tag: firstTag,
+        benefit: firstBenefit,
+        definedScore: 5,
+        text: seamlessText,
+      },
+      ...remaining.slice(0, 2),
+    ];
+  }
 
   return {
     stageLabel,
@@ -851,5 +1367,6 @@ export function getProgressiveSuggestions(input: string): ProgressiveSuggestionR
     checklist,
     suggestions,
     refinementChips,
+    smartCompose,
   };
 }

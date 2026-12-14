@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
+import type { User } from "firebase/auth";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertCircle,
@@ -10,9 +11,12 @@ import {
   ClipboardPaste,
   Clock,
   Copy,
+  Download,
   Eye,
   FileText,
+  Globe,
   Loader2,
+  LogOut,
   MessageSquare,
   Plus,
   RotateCcw,
@@ -25,6 +29,13 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import type { ClientRequestHistoryItem } from "../lib/clientHistory";
+import type { CloudSharedBrief } from "../lib/cloudBriefSync";
+import {
+  ClientRequestHistoryPanel,
+  PostSendHistoryModal,
+} from "./ClientRequestHistory";
+import { LiveCollaborationPanel } from "./LiveCollaborationPanel";
 import {
   detectBriefTypes,
   formatBriefConfirmationCopy,
@@ -41,8 +52,13 @@ import {
   normalizeExtractedText,
 } from "../lib/documentParser";
 import { useI18n } from "../lib/i18n";
+import {
+  detectLiveGibberishWords,
+  validateCustomAnswer,
+} from "../lib/inputValidation";
 import { inferOptionChipsForMissing, inferOptionChipsForUnclear } from "../lib/optionChips";
 import { DEMO_PRESETS, type DemoPreset } from "../lib/presets";
+import { exportBrandedBriefPdf } from "../lib/pdfBriefExport";
 import { findQuoteRange } from "../lib/quoteVerify";
 import { calculateReadiness } from "../lib/readiness";
 import {
@@ -371,6 +387,22 @@ interface ClientGuidedFlowProps {
   onAnswerUnclear: (id: string, answer: string) => void;
   onAnswerMissing: (id: string, answer: string) => void;
   onSendToFreelancer: (freelancer: DemoFreelancer) => Promise<void>;
+  firebaseUser?: User | null;
+  activeCloudBrief?: CloudSharedBrief | null;
+  clientCloudBriefs?: CloudSharedBrief[];
+  isPublishingLive?: boolean;
+  onPublishLiveBrief?: (preferredFreelancerName?: string) => Promise<void>;
+  onSelectClientCloudBrief?: (cloudBrief: CloudSharedBrief) => void;
+  onSignInGoogle?: () => Promise<User | null>;
+  onSignOutGoogle?: () => Promise<void>;
+  onNotify?: (msg: string) => void;
+  clientHistory?: ClientRequestHistoryItem[];
+  postSendPromptItemId?: string | null;
+  onDismissPostSendPrompt?: () => void;
+  onGoHome?: () => void;
+  onOpenFreelancerInbox?: () => void;
+  onSelectHistoryItem?: (item: ClientRequestHistoryItem) => void;
+  onStartNewRequest?: () => void;
 }
 
 export function ClientGuidedFlow({
@@ -388,9 +420,26 @@ export function ClientGuidedFlow({
   onAnswerUnclear,
   onAnswerMissing,
   onSendToFreelancer,
+  firebaseUser = null,
+  activeCloudBrief = null,
+  clientCloudBriefs = [],
+  isPublishingLive = false,
+  onPublishLiveBrief,
+  onSelectClientCloudBrief,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onNotify,
+  clientHistory = [],
+  postSendPromptItemId = null,
+  onDismissPostSendPrompt,
+  onGoHome,
+  onOpenFreelancerInbox,
+  onSelectHistoryItem,
+  onStartNewRequest,
 }: ClientGuidedFlowProps) {
   const { t, translatePhrase } = useI18n();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const ghostOverlayRef = useRef<HTMLDivElement | null>(null);
   const pasteBoxRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const progressive = useMemo(
@@ -405,7 +454,9 @@ export function ClientGuidedFlow({
   );
   const detectedBriefTypes = useMemo(() => (brief ? detectBriefTypes(brief) : []), [brief]);
 
-  const [flowStage, setFlowStage] = useState<FlowStage>(() => (sentRecord ? "ready" : "review"));
+  const [flowStage, setFlowStage] = useState<FlowStage>(() =>
+    sentRecord || activeCloudBrief ? "ready" : "review"
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const [customAnswer, setCustomAnswer] = useState("");
@@ -415,8 +466,12 @@ export function ClientGuidedFlow({
   );
   const [showSentBrief, setShowSentBrief] = useState(false);
   const [copiedSentBrief, setCopiedSentBrief] = useState(false);
+  const [pdfExported, setPdfExported] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [isReadingImport, setIsReadingImport] = useState(false);
+  const [isCaretAtEnd, setIsCaretAtEnd] = useState(true);
+  const [dismissedGhostInput, setDismissedGhostInput] = useState<string | null>(null);
+  const [starterIndex, setStarterIndex] = useState(0);
   const [importedSources, setImportedSources] = useState<
     Array<{ id: string; label: string; charCount: number }>
   >([]);
@@ -432,9 +487,15 @@ export function ClientGuidedFlow({
     }
   }, [draftInput, importedSources.length]);
 
-  // Reset to highlight overview whenever a brand-new brief is generated (unless already sent)
+  // Jump back to the #1 matching statement whenever the top suggestion updates
+  const topSuggestionId = progressive.suggestions[0]?.id ?? "";
   useEffect(() => {
-    setFlowStage(sentRecord ? "ready" : "review");
+    setStarterIndex(0);
+  }, [topSuggestionId]);
+
+  // Reset to highlight overview whenever a brand-new brief is generated (unless already sent or live-shared)
+  useEffect(() => {
+    setFlowStage(sentRecord || activeCloudBrief ? "ready" : "review");
     setCurrentIndex(0);
     setSkippedIds([]);
     setCustomAnswer("");
@@ -442,6 +503,12 @@ export function ClientGuidedFlow({
     setSelectedFreelancerId(sentRecord?.freelancerId ?? null);
     setShowSentBrief(false);
   }, [brief?.original]);
+
+  useEffect(() => {
+    if (activeCloudBrief) {
+      setFlowStage("ready");
+    }
+  }, [activeCloudBrief?.shareCode]);
 
   useEffect(() => {
     if (sentRecord) {
@@ -716,6 +783,11 @@ export function ClientGuidedFlow({
       setCustomError(t("client.customErr"));
       return;
     }
+    const answerCheck = validateCustomAnswer(clean);
+    if (!answerCheck.valid) {
+      setCustomError(t("client.customErrGibberish"));
+      return;
+    }
     setCustomError(null);
     setSkippedIds((prev) => prev.filter((id) => id !== question.id));
 
@@ -761,7 +833,7 @@ export function ClientGuidedFlow({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {DEMO_PRESETS.map((preset) => (
+            {DEMO_PRESETS.slice(0, 1).map((preset) => (
               <button
                 key={preset.id}
                 type="button"
@@ -802,26 +874,149 @@ export function ClientGuidedFlow({
             </span>
           </div>
 
-          <textarea
-            ref={textareaRef}
-            id="client-project-message"
-            rows={5}
-            value={draftInput}
-            onChange={(e) => onDraftChange(e.target.value)}
-            onPaste={(e) => handlePasteEvent(e, true)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Tab" &&
-                draftInput.trim().length > 0 &&
-                progressive.suggestions.length > 0
-              ) {
-                e.preventDefault();
-                onDraftChange(progressive.suggestions[0].text);
+          {(() => {
+            const { inlineGhost, nextWordGhost, nextWordChips } = progressive.smartCompose;
+            const showInlineGhost =
+              draftInput.length > 0 &&
+              isCaretAtEnd &&
+              dismissedGhostInput !== draftInput &&
+              inlineGhost.length > 0;
+
+            const syncCaretAndScroll = (el: HTMLTextAreaElement) => {
+              setIsCaretAtEnd(
+                el.selectionStart === el.value.length &&
+                  el.selectionEnd === el.value.length
+              );
+              if (ghostOverlayRef.current) {
+                ghostOverlayRef.current.scrollTop = el.scrollTop;
               }
-            }}
-            placeholder={t("client.placeholder")}
-            className="w-full p-4 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-sm sm:text-base text-[var(--ink)] leading-relaxed focus:bg-[var(--surface)] focus:border-[var(--primary)] resize-y"
-          />
+            };
+
+            const applyDraftAndFocusEnd = (nextText: string) => {
+              onDraftChange(nextText);
+              setDismissedGhostInput(null);
+              setIsCaretAtEnd(true);
+              window.requestAnimationFrame(() => {
+                const el = textareaRef.current;
+                if (!el) return;
+                el.focus();
+                el.setSelectionRange(nextText.length, nextText.length);
+                if (ghostOverlayRef.current) {
+                  ghostOverlayRef.current.scrollTop = el.scrollTop;
+                }
+              });
+            };
+
+            return (
+              <div className="flex flex-col gap-2">
+                <div className="relative rounded-xl bg-[var(--bg)] border border-[var(--line)] focus-within:bg-[var(--surface)] focus-within:border-[var(--primary)] transition-colors">
+                  {/* Inline Smart Compose Ghost-Text Mirror Layer */}
+                  {showInlineGhost && (
+                    <div
+                      ref={ghostOverlayRef}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 p-4 text-sm sm:text-base leading-relaxed whitespace-pre-wrap break-words overflow-hidden"
+                    >
+                      <span className="invisible">{draftInput}</span>
+                      <span className="text-[var(--ink-secondary)]/55">
+                        {inlineGhost}
+                      </span>
+                      <span className="ml-1.5 inline-block align-baseline px-1.5 py-px rounded border border-[var(--line)]/65 bg-[var(--soft)]/55 font-mono-tabular text-[10px] leading-tight text-[var(--ink-secondary)]">
+                        Tab
+                      </span>
+                    </div>
+                  )}
+
+                  <textarea
+                    ref={textareaRef}
+                    id="client-project-message"
+                    rows={5}
+                    value={draftInput}
+                    onChange={(e) => {
+                      onDraftChange(e.target.value);
+                      setDismissedGhostInput(null);
+                      syncCaretAndScroll(e.target);
+                    }}
+                    onScroll={(e) => {
+                      if (ghostOverlayRef.current) {
+                        ghostOverlayRef.current.scrollTop = e.currentTarget.scrollTop;
+                      }
+                    }}
+                    onSelect={(e) => syncCaretAndScroll(e.currentTarget)}
+                    onClick={(e) => syncCaretAndScroll(e.currentTarget)}
+                    onKeyUp={(e) => syncCaretAndScroll(e.currentTarget)}
+                    onFocus={(e) => syncCaretAndScroll(e.currentTarget)}
+                    onPaste={(e) => handlePasteEvent(e, true)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && showInlineGhost) {
+                        e.preventDefault();
+                        setDismissedGhostInput(draftInput);
+                        return;
+                      }
+                      if (e.key === "Tab" && showInlineGhost) {
+                        e.preventDefault();
+                        applyDraftAndFocusEnd(`${draftInput}${inlineGhost}`);
+                        return;
+                      }
+                      if (
+                        e.key === "ArrowRight" &&
+                        showInlineGhost &&
+                        nextWordGhost &&
+                        e.currentTarget.selectionStart === draftInput.length &&
+                        e.currentTarget.selectionEnd === draftInput.length
+                      ) {
+                        e.preventDefault();
+                        applyDraftAndFocusEnd(`${draftInput}${nextWordGhost}`);
+                        return;
+                      }
+                      if (
+                        e.key === "Tab" &&
+                        draftInput.trim().length > 0 &&
+                        progressive.suggestions.length > 0
+                      ) {
+                        e.preventDefault();
+                        const idx = starterIndex % progressive.suggestions.length;
+                        applyDraftAndFocusEnd(progressive.suggestions[idx].text);
+                      }
+                    }}
+                    placeholder={t("client.placeholder")}
+                    className="relative z-10 w-full p-4 rounded-xl bg-transparent text-sm sm:text-base text-[var(--ink)] leading-relaxed focus:outline-none resize-y"
+                  />
+                </div>
+
+                {/* Live Next-Word Predictive Bar (Smart Compose) */}
+                {draftInput.trim().length > 0 &&
+                  (nextWordChips.length > 0 || showInlineGhost) && (
+                    <div
+                      aria-label={t("client.smartComposeActive")}
+                      className="flex flex-wrap items-center justify-between gap-2 px-1"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono-tabular font-bold text-[var(--primary)]">
+                          <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{t("client.nextWord")}</span>
+                        </span>
+                        {nextWordChips.map((chip) => (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => applyDraftAndFocusEnd(chip.applyText)}
+                            className="px-2.5 py-1 rounded-full bg-[var(--soft)]/60 hover:bg-[var(--primary)] text-[var(--ink)] hover:text-[var(--on-primary)] border border-[var(--line)]/70 hover:border-[var(--primary)] text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+                      {showInlineGhost && (
+                        <span className="font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
+                          {t("client.smartComposeHint")}
+                        </span>
+                      )}
+                    </div>
+                  )}
+              </div>
+            );
+          })()}
 
           {/* Paste Box for Clipboard Text, .txt Files & Documents */}
           <div
@@ -1013,59 +1208,85 @@ export function ClientGuidedFlow({
             </div>
           )}
 
-          {/* Live Client-Favorable Full Statement Suggestions */}
-          {progressive.suggestions.length > 0 ? (
-            <div
-              aria-label="Live statement suggestions"
-              className="rounded-xl bg-[var(--bg)] border border-[var(--border-soft)] p-3.5 sm:p-4 flex flex-col gap-2.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--primary)]">
-                  <Wand2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{progressive.stageLabel}</span>
-                </div>
-                {draftInput.trim().length > 0 && (
-                  <span className="font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
-                    {t("client.tabHint")}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-[var(--ink-secondary)] leading-relaxed -mt-1">
-                {progressive.stageHint}
-              </p>
+          {/* Compact Single-Slot Starter / Matching Statement Suggestion */}
+          {progressive.suggestions.length > 0 ? (() => {
+            const safeIdx = starterIndex % progressive.suggestions.length;
+            const activeSuggestion = progressive.suggestions[safeIdx];
+            const hasMultiple = progressive.suggestions.length > 1;
+            const hasActiveInlineGhost =
+              draftInput.length > 0 &&
+              isCaretAtEnd &&
+              dismissedGhostInput !== draftInput &&
+              progressive.smartCompose.inlineGhost.length > 0;
 
-              <div className="flex flex-col gap-2">
-                {progressive.suggestions.map((suggestion, idx) => (
-                  <button
-                    key={suggestion.id}
-                    type="button"
-                    onClick={() => {
-                      onDraftChange(suggestion.text);
-                      textareaRef.current?.focus();
-                    }}
-                    className="group w-full text-left p-3 sm:p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border-soft)] hover:border-[var(--primary)] transition-colors flex flex-col gap-1.5 cursor-pointer"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--primary)]">
-                        {idx === 0 && draftInput.trim().length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-[var(--soft)] font-mono-tabular text-[10px] text-[var(--ink)]">
-                            TAB
-                          </span>
-                        )}
-                        <span>{suggestion.tag}</span>
+            return (
+              <div
+                aria-label="Live statement suggestion"
+                className="rounded-xl bg-[var(--bg)] border border-[var(--border-soft)] p-3 flex flex-col gap-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--primary)]">
+                    <Wand2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{progressive.stageLabel}</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {draftInput.trim().length > 0 && !hasActiveInlineGhost && (
+                      <span className="hidden sm:inline font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
+                        {t("client.tabHint")}
                       </span>
-                      <span className="text-[11px] text-[var(--status-confirmed-text)] font-medium">
-                        {suggestion.benefit}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-[var(--ink)] leading-relaxed group-hover:text-[var(--primary)] transition-colors">
-                      &ldquo;{suggestion.text}&rdquo;
-                    </p>
-                  </button>
-                ))}
+                    )}
+                    {hasMultiple && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStarterIndex(
+                            (prev) => (prev + 1) % progressive.suggestions.length
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border-soft)] hover:border-[var(--primary)] text-[11px] font-mono-tabular font-semibold text-[var(--ink-secondary)] hover:text-[var(--primary)] transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {t("client.nextStarter")} ({safeIdx + 1}/
+                          {progressive.suggestions.length})
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  key={activeSuggestion.id}
+                  type="button"
+                  onClick={() => {
+                    onDraftChange(activeSuggestion.text);
+                    setDismissedGhostInput(null);
+                    setIsCaretAtEnd(true);
+                    textareaRef.current?.focus();
+                  }}
+                  className="group w-full text-left px-3 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border-soft)] hover:border-[var(--primary)] transition-colors flex flex-col gap-1 cursor-pointer"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--primary)]">
+                      {draftInput.trim().length > 0 && !hasActiveInlineGhost && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--soft)] font-mono-tabular text-[10px] text-[var(--ink)]">
+                          TAB
+                        </span>
+                      )}
+                      <span>{activeSuggestion.tag}</span>
+                    </span>
+                    <span className="text-[11px] text-[var(--status-confirmed-text)] font-medium">
+                      {activeSuggestion.benefit}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-[var(--ink)] leading-snug group-hover:text-[var(--primary)] transition-colors line-clamp-2">
+                    &ldquo;{activeSuggestion.text}&rdquo;
+                  </p>
+                </button>
               </div>
-            </div>
-          ) : (
+            );
+          })() : (
             <div className="rounded-xl bg-[var(--status-confirmed-bg)] border border-[var(--status-confirmed-border)] px-4 py-3 text-xs sm:text-sm text-[var(--status-confirmed-text)] font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t("client.wellDefined")}</span>
@@ -1100,16 +1321,95 @@ export function ClientGuidedFlow({
             </motion.button>
           </div>
 
-          {inputError && (
-            <div
-              role="alert"
-              className="px-4 py-3 rounded-xl bg-[var(--status-missing-bg)] text-[var(--status-missing-text)] text-xs sm:text-sm font-semibold flex items-center gap-2"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{inputError}</span>
-            </div>
-          )}
+          {(() => {
+            const liveGibberish = !inputError ? detectLiveGibberishWords(draftInput) : [];
+            const activeError =
+              inputError ??
+              (liveGibberish.length > 0
+                ? t("client.liveGibberishWarn", {
+                    words: liveGibberish.map((w) => `“${w}”`).join(", "),
+                  })
+                : null);
+            if (!activeError) return null;
+            return (
+              <div
+                role="alert"
+                className="px-4 py-3 rounded-xl bg-[var(--status-missing-bg)] border border-[var(--status-missing-border)] text-[var(--status-missing-text)] text-xs sm:text-sm font-semibold flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{activeError}</span>
+              </div>
+            );
+          })()}
         </section>
+
+        {/* Returning Client: Reopen Live Cross-Device Briefs */}
+        {clientCloudBriefs.length > 0 && onSelectClientCloudBrief && (
+          <section
+            aria-label={t("live.myLiveBriefs")}
+            className="editorial-sheet p-5 flex flex-col gap-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[var(--ink)] inline-flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-[var(--primary)] shrink-0" aria-hidden="true" />
+                  <span>{t("live.myLiveBriefs")}</span>
+                </h3>
+                <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                  {t("live.myLiveBriefsSub")}
+                </p>
+              </div>
+              {firebaseUser && onSignOutGoogle && (
+                <button
+                  type="button"
+                  onClick={() => void onSignOutGoogle()}
+                  className="inline-flex items-center gap-1 text-[11px] font-mono-tabular font-bold text-[var(--primary)] hover:underline cursor-pointer"
+                >
+                  <LogOut className="w-3 h-3" aria-hidden="true" />
+                  <span>{t("live.signOut")}</span>
+                </button>
+              )}
+            </div>
+
+            <ul className="flex flex-col gap-2">
+              {clientCloudBriefs.slice(0, 6).map((item) => (
+                <li key={item.shareCode}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectClientCloudBrief(item)}
+                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border-soft)] hover:border-[var(--primary)] transition-colors flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
+                          {item.title}
+                        </span>
+                        <span className="font-mono-tabular text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border-soft)] text-[var(--ink-secondary)]">
+                          {item.shareCode}
+                        </span>
+                        <span className="font-mono-tabular text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)]">
+                          {translatePhrase(item.deliveryStatus)}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-xs font-bold text-[var(--primary)] inline-flex items-center gap-1 shrink-0">
+                      <span>{t("live.openLiveBrief")}</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Persistent Client Request History on Step 1 */}
+        {clientHistory.length > 0 && (
+          <ClientRequestHistoryPanel
+            items={clientHistory}
+            onSelectItem={onSelectHistoryItem}
+          />
+        )}
       </div>
     );
   }
@@ -1581,7 +1881,137 @@ export function ClientGuidedFlow({
                   </p>
                 </div>
               </div>
+
+              <button
+                type="button"
+                title={t("pdf.exportTitle")}
+                onClick={() => {
+                  const activeBrief = activeCloudBrief?.brief ?? sentRecord?.brief ?? brief;
+                  if (!activeBrief) return;
+                  const pickedFreelancer =
+                    activeCloudBrief?.freelancerName ||
+                    sentRecord?.freelancerName ||
+                    rankedFreelancers.find(
+                      (r) => r.freelancer.id === selectedFreelancerId
+                    )?.freelancer.name;
+                  exportBrandedBriefPdf({
+                    brief: activeBrief,
+                    projectTitle: activeCloudBrief?.title ?? sentRecord?.title,
+                    clientName:
+                      activeCloudBrief?.clientName ?? sentRecord?.clientName ?? "Client",
+                    freelancerName: pickedFreelancer,
+                    deliveryStatus:
+                      activeCloudBrief?.deliveryStatus ??
+                      sentRecord?.status ??
+                      "Ready for Sign-Off",
+                    sentAt: activeCloudBrief?.createdAt ?? sentRecord?.sentAt,
+                    acceptedAt:
+                      activeCloudBrief?.stage === "ACCEPTED" ||
+                      activeCloudBrief?.stage === "IN_PROGRESS" ||
+                      activeCloudBrief?.stage === "DELIVERED"
+                        ? activeCloudBrief.updatedAt
+                        : sentRecord?.status === "Accepted"
+                        ? sentRecord.updatedAt
+                        : undefined,
+                    freelancerQuestions: sentRecord?.freelancerQuestions,
+                  });
+                  setPdfExported(true);
+                  window.setTimeout(() => setPdfExported(false), 2400);
+                }}
+                className="editorial-btn-ghost px-4 py-2.5 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {pdfExported ? (
+                  <Check
+                    className="w-3.5 h-3.5 text-[var(--status-confirmed-text)] shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Download
+                    className="w-3.5 h-3.5 text-[var(--primary)] shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{pdfExported ? t("pdf.exported") : t("pdf.exportBtn")}</span>
+              </button>
             </div>
+
+            {/* LIVE CROSS-DEVICE SHARE LINK, ACCESS CODE & REAL-TIME SYNC */}
+            {activeCloudBrief && firebaseUser ? (
+              <LiveCollaborationPanel
+                cloudBrief={activeCloudBrief}
+                role="client"
+                user={firebaseUser}
+                onNotify={onNotify}
+              />
+            ) : (
+              onPublishLiveBrief && (
+                <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg)] border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[var(--status-confirmed-bg)] text-[var(--primary)] flex items-center justify-center shrink-0 mt-0.5">
+                      <Globe className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="font-mono-tabular text-[11px] font-bold text-[var(--primary)] uppercase tracking-wide block mb-0.5">
+                        {t("client.option1Badge")}
+                      </span>
+                      <h4 className="text-sm sm:text-base font-extrabold text-[var(--ink)]">
+                        {t("live.publishTitle")}
+                      </h4>
+                      <p className="text-xs text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
+                        {t("live.publishDesc")}
+                      </p>
+                      {firebaseUser && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono-tabular text-[var(--ink-secondary)]">
+                          <span>
+                            {t("live.signedInAs", {
+                              name:
+                                firebaseUser.displayName ||
+                                firebaseUser.email ||
+                                "Google",
+                            })}
+                          </span>
+                          {onSignOutGoogle && (
+                            <button
+                              type="button"
+                              onClick={() => void onSignOutGoogle()}
+                              className="inline-flex items-center gap-1 text-[var(--primary)] hover:underline cursor-pointer"
+                            >
+                              <LogOut className="w-3 h-3" aria-hidden="true" />
+                              <span>{t("live.signOut")}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isPublishingLive}
+                    onClick={() => {
+                      const pickedName = rankedFreelancers.find(
+                        (r) => r.freelancer.id === selectedFreelancerId
+                      )?.freelancer.name;
+                      void onPublishLiveBrief(pickedName);
+                    }}
+                    className="editorial-btn-primary px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    {isPublishingLive ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>
+                      {isPublishingLive
+                        ? t("live.publishing")
+                        : firebaseUser
+                        ? t("live.publishBtn")
+                        : t("live.signInAndPublish")}
+                    </span>
+                  </button>
+                </div>
+              )
+            )}
 
             {/* SENT CONFIRMATION + STATUS TRACKER (Sent -> Viewed -> Accepted / Declined) */}
             {sentRecord && (
@@ -1791,6 +2221,42 @@ export function ClientGuidedFlow({
                       {copiedSentBrief ? t("client.copiedBrief") : t("client.copySentBrief")}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    title={t("pdf.exportTitle")}
+                    onClick={() => {
+                      exportBrandedBriefPdf({
+                        brief: sentRecord.brief,
+                        projectTitle: sentRecord.title,
+                        clientName: sentRecord.clientName || "Client",
+                        freelancerName: sentRecord.freelancerName,
+                        deliveryStatus: sentRecord.status,
+                        sentAt: sentRecord.sentAt,
+                        acceptedAt:
+                          sentRecord.status === "Accepted"
+                            ? sentRecord.updatedAt
+                            : undefined,
+                        freelancerQuestions: sentRecord.freelancerQuestions,
+                      });
+                      setPdfExported(true);
+                      window.setTimeout(() => setPdfExported(false), 2400);
+                    }}
+                    className="editorial-btn-ghost bg-[var(--surface)] px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    {pdfExported ? (
+                      <Check
+                        className="w-3.5 h-3.5 text-[var(--status-confirmed-text)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Download
+                        className="w-3.5 h-3.5 text-[var(--primary)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{pdfExported ? t("pdf.exported") : t("pdf.exportBtn")}</span>
+                  </button>
                 </div>
 
                 {/* Expandable Full Snapshot of the Exact Brief Sent to the Freelancer */}
@@ -1991,19 +2457,19 @@ export function ClientGuidedFlow({
               </div>
             )}
 
-            {/* CHOOSE A FREELANCER STEP (shown before sending, or if declined to pick another) */}
+            {/* CHOOSE A FREELANCER STEP (Instant In-Browser Demo — No Login Required) */}
             {(!sentRecord || sentRecord.status === "Declined") && (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4 pt-2 border-t border-[var(--border-soft)]">
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
-                    <p className="font-mono-tabular text-xs font-bold text-[var(--primary)] uppercase tracking-wide">
-                      {t("client.demoFreelancers")}
+                    <p className="font-mono-tabular text-[11px] font-bold text-[var(--primary)] uppercase tracking-wide">
+                      {t("client.option2Badge")}
                     </p>
                     <h4 className="text-lg sm:text-xl font-extrabold text-[var(--ink)] mt-0.5">
                       {t("client.chooseFreelancer")}
                     </h4>
                     <p className="text-xs sm:text-sm text-[var(--ink-secondary)] mt-0.5">
-                      {t("client.chooseFreelancerSub")}
+                      {t("client.demoSectionSub")}
                     </p>
                   </div>
 
@@ -2209,9 +2675,41 @@ export function ClientGuidedFlow({
                 <span>{t("client.startNewBrief")}</span>
               </button>
             </div>
+
+            {/* Client Request History right below the sent brief so new requests visibly append */}
+            {clientHistory.length > 0 && (sentRecord || activeCloudBrief) && (
+              <div className="pt-2">
+                <ClientRequestHistoryPanel
+                  items={clientHistory}
+                  highlightItemId={
+                    sentRecord
+                      ? `demo-${sentRecord.id}`
+                      : activeCloudBrief
+                      ? `live-${activeCloudBrief.shareCode}`
+                      : null
+                  }
+                  onSelectItem={onSelectHistoryItem}
+                />
+              </div>
+            )}
           </motion.section>
         )}
       </AnimatePresence>
+
+      {/* Post-Send Confirmation Modal showing appended Client Request History + Go to Homepage prompt */}
+      <PostSendHistoryModal
+        open={Boolean(postSendPromptItemId)}
+        latestItem={
+          clientHistory.find((entry) => entry.id === postSendPromptItemId) ??
+          clientHistory[0] ??
+          null
+        }
+        historyItems={clientHistory}
+        onGoHome={() => onGoHome?.()}
+        onStay={() => onDismissPostSendPrompt?.()}
+        onStartNewRequest={() => (onStartNewRequest ? onStartNewRequest() : onRequestReset())}
+        onOpenFreelancerInbox={onOpenFreelancerInbox}
+      />
     </div>
   );
 }

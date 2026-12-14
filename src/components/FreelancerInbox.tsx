@@ -1,28 +1,41 @@
 import { useEffect, useMemo, useState } from "react";
+import type { User } from "firebase/auth";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
+  Check,
   CheckCircle2,
   ChevronRight,
+  Download,
+  Globe,
   HelpCircle,
+  KeyRound,
+  Loader2,
+  LogOut,
   MessageSquarePlus,
   Send,
   ShieldCheck,
   X,
   XCircle,
 } from "lucide-react";
+import type {
+  CloudDeliveryStatus,
+  CloudSharedBrief,
+} from "../lib/cloudBriefSync";
 import {
   DEMO_FREELANCERS,
   type BriefDeliveryStatus,
   type DemoFreelancer,
 } from "../lib/demoFreelancers";
 import { useI18n } from "../lib/i18n";
+import { exportBrandedBriefPdf } from "../lib/pdfBriefExport";
 import { findQuoteRange } from "../lib/quoteVerify";
 import { calculateReadiness } from "../lib/readiness";
 import type { Brief, ProjectStage } from "../types/brief";
 import { FreelancerDashboard } from "./FreelancerDashboard";
+import { LiveCollaborationPanel } from "./LiveCollaborationPanel";
 
 export interface FreelancerSharedBrief {
   id: string;
@@ -30,10 +43,12 @@ export interface FreelancerSharedBrief {
   clientLabel: string;
   sharedAt: string;
   stage: ProjectStage;
-  deliveryStatus?: BriefDeliveryStatus;
+  deliveryStatus?: BriefDeliveryStatus | CloudDeliveryStatus;
   addressedToId?: string;
   addressedToName?: string;
   isDemo: boolean;
+  shareCode?: string;
+  cloudBrief?: CloudSharedBrief;
   replies: string[];
   brief: Brief;
 }
@@ -54,6 +69,16 @@ interface FreelancerInboxProps {
   onDeclineBrief?: (briefId: string) => Promise<void>;
   onCompleteBrief: (briefId: string) => Promise<void>;
   onAskClientQuestion: (briefId: string, questionText: string) => Promise<void>;
+  firebaseUser?: User | null;
+  initialOpenBriefId?: string | null;
+  onClearInitialOpenBriefId?: () => void;
+  pendingShareCode?: string | null;
+  isOpeningCode?: boolean;
+  codeLookupError?: string | null;
+  onOpenBriefByCode?: (rawInput: string) => Promise<void>;
+  onSignInGoogle?: () => Promise<User | null>;
+  onSignOutGoogle?: () => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 interface HighlightSpan {
@@ -223,6 +248,16 @@ export function FreelancerInbox({
   onDeclineBrief,
   onCompleteBrief,
   onAskClientQuestion,
+  firebaseUser = null,
+  initialOpenBriefId = null,
+  onClearInitialOpenBriefId,
+  pendingShareCode = null,
+  isOpeningCode = false,
+  codeLookupError = null,
+  onOpenBriefByCode,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onNotify,
 }: FreelancerInboxProps) {
   const { t, translatePhrase } = useI18n();
   const [selectedBriefId, setSelectedBriefId] = useState<string | null>(null);
@@ -230,6 +265,25 @@ export function FreelancerInbox({
   const [askOpen, setAskOpen] = useState(false);
   const [questionDraft, setQuestionDraft] = useState("");
   const [questionError, setQuestionError] = useState<string | null>(null);
+  const [pdfExported, setPdfExported] = useState(false);
+  const [codeInput, setCodeInput] = useState<string>(() => pendingShareCode ?? "");
+
+  useEffect(() => {
+    if (pendingShareCode) {
+      setCodeInput(pendingShareCode);
+    }
+  }, [pendingShareCode]);
+
+  useEffect(() => {
+    if (!initialOpenBriefId) return;
+    if (briefs.some((item) => item.id === initialOpenBriefId)) {
+      onChangeView("inbox");
+      setSelectedBriefId(initialOpenBriefId);
+      setActiveSourceId(null);
+      setAskOpen(false);
+      onClearInitialOpenBriefId?.();
+    }
+  }, [initialOpenBriefId, briefs, onChangeView, onClearInitialOpenBriefId]);
 
   useEffect(() => {
     if (activeView === "dashboard") {
@@ -239,9 +293,12 @@ export function FreelancerInbox({
     }
   }, [activeView]);
 
-  // Clear open brief if switched to a different demo freelancer
+  // Clear open brief if switched to a different demo freelancer (unless viewing a cloud-synced brief)
   useEffect(() => {
-    setSelectedBriefId(null);
+    setSelectedBriefId((current) => {
+      const match = briefs.find((b) => b.id === current);
+      return match?.cloudBrief ? current : null;
+    });
     setActiveSourceId(null);
     setAskOpen(false);
   }, [activeFreelancer.id]);
@@ -319,6 +376,14 @@ export function FreelancerInbox({
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)]">
                 {selectedItem.title}
               </h2>
+              {selectedItem.shareCode && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)] font-mono-tabular text-[11px] font-bold">
+                  <Globe className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t("live.liveSyncBadge")} · {selectedItem.shareCode}
+                  </span>
+                </span>
+              )}
               <span className="text-xs font-mono-tabular font-semibold text-[var(--ink-secondary)]">
                 {t("fl.readOnly")}
                 {isCompleted
@@ -342,56 +407,117 @@ export function FreelancerInbox({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              disabled={isCompleted || isBusy}
-              onClick={() =>
-                isAccepted
-                  ? onCompleteBrief(selectedItem.id)
-                  : onAcceptBrief(selectedItem.id)
-              }
-              className="editorial-btn-primary px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {isCompleted
-                  ? t("fl.projectCompleted")
-                  : isAccepted
-                  ? t("fl.markCompleted")
-                  : t("fl.acceptBrief")}
-              </span>
-            </button>
+            {!(selectedItem.cloudBrief && firebaseUser) && (
+              <>
+                <button
+                  type="button"
+                  disabled={isCompleted || isBusy}
+                  onClick={() =>
+                    isAccepted
+                      ? onCompleteBrief(selectedItem.id)
+                      : onAcceptBrief(selectedItem.id)
+                  }
+                  className="editorial-btn-primary px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {isCompleted
+                      ? t("fl.projectCompleted")
+                      : isAccepted
+                      ? t("fl.markCompleted")
+                      : t("fl.acceptBrief")}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => {
-                setAskOpen((prev) => !prev);
-                setQuestionError(null);
-              }}
-              className="editorial-btn-ghost px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
-            >
-              <MessageSquarePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{t("fl.askQuestion")}</span>
-            </button>
-
-            {!isAccepted && !isDeclined && onDeclineBrief && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => onDeclineBrief(selectedItem.id)}
-                className="px-4 py-2.5 rounded-full border border-[var(--status-missing-border)] text-[var(--status-missing-text)] hover:bg-[var(--status-missing-bg)] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{t("fl.decline")}</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setAskOpen((prev) => !prev);
+                    setQuestionError(null);
+                  }}
+                  className="editorial-btn-ghost px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{t("fl.askQuestion")}</span>
+                </button>
+              </>
             )}
+
+            <button
+              type="button"
+              title={t("pdf.exportTitle")}
+              onClick={() => {
+                exportBrandedBriefPdf({
+                  brief: selectedItem.brief,
+                  projectTitle: selectedItem.title,
+                  clientName: selectedItem.clientLabel,
+                  freelancerName:
+                    selectedItem.addressedToName ?? activeFreelancer.name,
+                  deliveryStatus:
+                    selectedItem.cloudBrief?.deliveryStatus ??
+                    (isCompleted
+                      ? "Completed"
+                      : isDeclined
+                      ? "Declined"
+                      : isAccepted
+                      ? "Accepted"
+                      : selectedItem.deliveryStatus ?? "Viewed"),
+                  sentAt: selectedItem.sharedAt,
+                  acceptedAt: isAccepted ? new Date().toISOString() : undefined,
+                  freelancerQuestions: selectedItem.replies.map((text) => ({
+                    text,
+                  })),
+                });
+                setPdfExported(true);
+                window.setTimeout(() => setPdfExported(false), 2400);
+              }}
+              className="editorial-btn-ghost px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {pdfExported ? (
+                <Check
+                  className="w-4 h-4 text-[var(--status-confirmed-text)] shrink-0"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Download
+                  className="w-4 h-4 text-[var(--primary)] shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{pdfExported ? t("pdf.exported") : t("pdf.exportBtn")}</span>
+            </button>
+
+            {!(selectedItem.cloudBrief && firebaseUser) &&
+              !isAccepted &&
+              !isDeclined &&
+              onDeclineBrief && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => onDeclineBrief(selectedItem.id)}
+                  className="px-4 py-2.5 rounded-full border border-[var(--status-missing-border)] text-[var(--status-missing-text)] hover:bg-[var(--status-missing-bg)] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{t("fl.decline")}</span>
+                </button>
+              )}
           </div>
         </div>
 
-        {/* Inline "Ask client a question" Composer */}
+        {/* Real-Time Cross-Device Collaboration Panel (Stage Sync, Change Requests, Follow-Up Q&A) */}
+        {selectedItem.cloudBrief && firebaseUser && (
+          <LiveCollaborationPanel
+            cloudBrief={selectedItem.cloudBrief}
+            role="freelancer"
+            user={firebaseUser}
+            onNotify={onNotify}
+          />
+        )}
+
+        {/* Inline "Ask client a question" Composer (local demo briefs) */}
         <AnimatePresence initial={false}>
-          {askOpen && (
+          {askOpen && !(selectedItem.cloudBrief && firebaseUser) && (
             <motion.form
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -818,153 +944,314 @@ export function FreelancerInbox({
         </div>
       </div>
 
-      {/* Freelancer Account Switcher */}
-      {canSwitchDemoFreelancer && onSwitchDemoFreelancer && (
-        <div className="editorial-sheet p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="font-mono-tabular text-xs font-bold text-[var(--ink-secondary)]">
-            {t("fl.accountSwitcher")}
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            {DEMO_FREELANCERS.map((fl) => {
-              const isCurrent = fl.id === activeFreelancer.id;
-              const count = briefCountsByFreelancer[fl.id] ?? 0;
-              return (
+      {/* Cross-Device Access Code / Share Link Opener */}
+      {onOpenBriefByCode && (
+        <section
+          aria-label={t("live.openByCodeTitle")}
+          className="editorial-surface p-4 sm:p-5 flex flex-col gap-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--status-confirmed-bg)] text-[var(--primary)] flex items-center justify-center shrink-0 mt-0.5">
+                <KeyRound className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-extrabold text-[var(--ink)]">
+                  {t("live.openByCodeTitle")}
+                </h3>
+                <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                  {t("live.openByCodeDesc")}
+                </p>
+              </div>
+            </div>
+
+            {firebaseUser ? (
+              <div className="flex items-center gap-2 text-[11px] font-mono-tabular text-[var(--ink-secondary)] shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-[var(--bg)] border border-[var(--border-soft)]">
+                  {t("live.signedInAs", {
+                    name:
+                      firebaseUser.displayName || firebaseUser.email || "Google",
+                  })}
+                </span>
+                {onSignOutGoogle && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOutGoogle()}
+                    className="inline-flex items-center gap-1 text-[var(--primary)] font-bold hover:underline cursor-pointer"
+                  >
+                    <LogOut className="w-3 h-3" aria-hidden="true" />
+                    <span>{t("live.signOut")}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              onSignInGoogle && (
                 <button
-                  key={fl.id}
                   type="button"
-                  onClick={() => onSwitchDemoFreelancer(fl.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                    isCurrent
-                      ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                      : "bg-[var(--bg)] text-[var(--ink)] border border-[var(--border-soft)] hover:border-[var(--primary)]"
-                  }`}
+                  onClick={() => void onSignInGoogle()}
+                  className="editorial-btn-ghost px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span>{fl.name}</span>
-                  {count > 0 && (
+                  {t("live.signInGoogle")}
+                </button>
+              )
+            )}
+          </div>
+
+          {pendingShareCode && !firebaseUser && (
+            <div
+              role="status"
+              className="px-3.5 py-2.5 rounded-xl bg-[var(--status-unclear-bg)] border border-[var(--status-unclear-border)] text-xs font-semibold text-[var(--status-unclear-text)] flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>{t("live.signInRequiredCode")}</span>
+              {onSignInGoogle && (
+                <button
+                  type="button"
+                  onClick={() => void onSignInGoogle()}
+                  className="editorial-btn-primary px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  {t("live.signInGoogle")}
+                </button>
+              )}
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!codeInput.trim() || isOpeningCode) return;
+              void onOpenBriefByCode(codeInput);
+            }}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            <input
+              type="text"
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder={t("live.openByCodePlaceholder")}
+              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs sm:text-sm font-mono-tabular text-[var(--ink)] focus:bg-[var(--surface)] focus:outline-none focus:border-[var(--primary)]"
+            />
+            <button
+              type="submit"
+              disabled={isOpeningCode || !codeInput.trim()}
+              className="editorial-btn-primary px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              {isOpeningCode ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {isOpeningCode ? t("live.openingBrief") : t("live.openByCodeBtn")}
+              </span>
+            </button>
+          </form>
+
+          {codeLookupError && (
+            <p
+              role="alert"
+              className="text-xs font-semibold text-[var(--status-missing-text)]"
+            >
+              {codeLookupError}
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Dedicated Section 1: Live Cross-Device Briefs (Real-Time Sync) */}
+      {(() => {
+        const liveCloudItems = briefs.filter((item) => Boolean(item.cloudBrief));
+        const demoItems = briefs.filter((item) => !item.cloudBrief);
+
+        const renderBriefCard = (item: FreelancerSharedBrief) => {
+          const metrics = calculateReadiness(item.brief);
+          const status =
+            item.deliveryStatus ??
+            (item.stage === "IN_PROGRESS" ||
+            item.stage === "DELIVERED" ||
+            item.stage === "PROJECT_CLOSED"
+              ? "Accepted"
+              : "Sent");
+
+          return (
+            <motion.button
+              key={item.id}
+              type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.995 }}
+              onClick={() => handleOpenBrief(item.id)}
+              className="editorial-surface p-5 sm:p-6 text-left flex flex-col gap-4 cursor-pointer hover:border-[var(--primary)] transition-colors"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink)]">
+                      {item.title}
+                    </h3>
+                    {item.shareCode && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)] font-mono-tabular text-[10px] font-bold">
+                        <Globe className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {t("live.liveSyncBadge")} · {item.shareCode}
+                        </span>
+                      </span>
+                    )}
                     <span
-                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
-                        isCurrent
-                          ? "bg-[var(--on-primary)]/20 text-[var(--on-primary)]"
-                          : "bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)]"
+                      className={`px-2.5 py-0.5 rounded-full font-mono-tabular text-[10px] font-bold uppercase ${
+                        status === "Accepted" || status === "Completed"
+                          ? "bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)]"
+                          : status === "Declined"
+                          ? "bg-[var(--status-missing-bg)] text-[var(--status-missing-text)]"
+                          : status === "Viewed" || status === "Change Requested"
+                          ? "bg-[var(--status-unclear-bg)] text-[var(--status-unclear-text)]"
+                          : "bg-[var(--soft)] text-[var(--ink)]"
                       }`}
                     >
-                      {count}
+                      {translatePhrase(status)}
                     </span>
+                  </div>
+                  <span className="text-xs font-mono-tabular text-[var(--ink-secondary)]">
+                    {t("fl.sharedBy", {
+                      by: item.clientLabel,
+                      date: formatSharedDate(item.sharedAt),
+                    })}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="text-right">
+                    <div className="font-mono-tabular text-[10px] font-bold text-[var(--ink-secondary)]">
+                      {t("fl.readinessCap")}
+                    </div>
+                    <div className="font-mono-tabular text-xl font-extrabold text-[var(--primary)]">
+                      {metrics.percentage}%
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[var(--primary)]" aria-hidden="true" />
+                </div>
+              </div>
+
+              <p className="text-sm text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
+                &ldquo;{item.brief.original}&rdquo;
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular">
+                <span className="px-2.5 py-1 rounded-full bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)] font-semibold">
+                  {t("fl.confirmedPill", { count: item.brief.confirmed.length })}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[var(--status-unclear-bg)] text-[var(--status-unclear-text)] font-semibold">
+                  {t("fl.unclearPill", { count: item.brief.unclear.length })}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[var(--status-missing-bg)] text-[var(--status-missing-text)] font-semibold">
+                  {t("fl.missingPill", { count: item.brief.missing.length })}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[var(--soft)] text-[var(--ink)] font-semibold">
+                  {t("fl.questionsPill", { count: item.brief.questions.length })}
+                </span>
+              </div>
+            </motion.button>
+          );
+        };
+
+        return (
+          <>
+            {liveCloudItems.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="font-mono-tabular text-xs font-bold text-[var(--primary)] uppercase tracking-wide inline-flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t("fl.liveBriefsSectionTitle")}</span>
+                    </h3>
+                    <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                      {t("fl.liveBriefsSectionSub")}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4">
+                  {liveCloudItems.map(renderBriefCard)}
+                </div>
+              </div>
+            )}
+
+            {/* Section 2: Instant In-Browser Demo Freelancer Inbox */}
+            <div className="flex flex-col gap-4">
+              {liveCloudItems.length > 0 && (
+                <h3 className="font-mono-tabular text-xs font-bold text-[var(--ink-secondary)] uppercase tracking-wide pt-2 border-t border-[var(--border-hairline)]">
+                  {t("fl.demoInboxSectionTitle")}
+                </h3>
+              )}
+
+              {/* Freelancer Account Switcher */}
+              {canSwitchDemoFreelancer && onSwitchDemoFreelancer && (
+                <div className="editorial-sheet p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-mono-tabular text-xs font-bold text-[var(--ink-secondary)]">
+                    {t("fl.accountSwitcher")}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {DEMO_FREELANCERS.map((fl) => {
+                      const isCurrent = fl.id === activeFreelancer.id;
+                      const count = briefCountsByFreelancer[fl.id] ?? 0;
+                      return (
+                        <button
+                          key={fl.id}
+                          type="button"
+                          onClick={() => onSwitchDemoFreelancer(fl.id)}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            isCurrent
+                              ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                              : "bg-[var(--bg)] text-[var(--ink)] border border-[var(--border-soft)] hover:border-[var(--primary)]"
+                          }`}
+                        >
+                          <span>{fl.name}</span>
+                          {count > 0 && (
+                            <span
+                              className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
+                                isCurrent
+                                  ? "bg-[var(--on-primary)]/20 text-[var(--on-primary)]"
+                                  : "bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)]"
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {demoItems.length === 0 ? (
+                <div className="editorial-surface p-8 sm:p-10 text-center flex flex-col items-center gap-3">
+                  <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink)]">
+                    {(totalBriefCount ?? 0) === 0
+                      ? t("fl.emptyAll")
+                      : t("fl.emptyFor", { name: activeFreelancer.name })}
+                  </h3>
+                  <p className="text-sm text-[var(--ink-secondary)] max-w-md">
+                    {(totalBriefCount ?? 0) === 0
+                      ? t("fl.emptyAllSub")
+                      : t("fl.emptyForSub", { name: activeFreelancer.name })}
+                  </p>
+                  {onSwitchToClientView && (
+                    <button
+                      type="button"
+                      onClick={onSwitchToClientView}
+                      className="editorial-btn-primary mt-1 px-5 py-2.5 text-xs font-bold cursor-pointer"
+                    >
+                      {t("fl.openClientView")}
+                    </button>
                   )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {briefs.length === 0 ? (
-        <div className="editorial-surface p-8 sm:p-10 text-center flex flex-col items-center gap-3">
-          <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink)]">
-            {(totalBriefCount ?? 0) === 0
-              ? t("fl.emptyAll")
-              : t("fl.emptyFor", { name: activeFreelancer.name })}
-          </h3>
-          <p className="text-sm text-[var(--ink-secondary)] max-w-md">
-            {(totalBriefCount ?? 0) === 0
-              ? t("fl.emptyAllSub")
-              : t("fl.emptyForSub", { name: activeFreelancer.name })}
-          </p>
-          {onSwitchToClientView && (
-            <button
-              type="button"
-              onClick={onSwitchToClientView}
-              className="editorial-btn-primary mt-1 px-5 py-2.5 text-xs font-bold cursor-pointer"
-            >
-              {t("fl.openClientView")}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4">
-          {briefs.map((item) => {
-            const metrics = calculateReadiness(item.brief);
-            const status =
-              item.deliveryStatus ??
-              (item.stage === "IN_PROGRESS" ||
-              item.stage === "DELIVERED" ||
-              item.stage === "PROJECT_CLOSED"
-                ? "Accepted"
-                : "Sent");
-
-            return (
-              <motion.button
-                key={item.id}
-                type="button"
-                whileHover={{ y: -2 }}
-                whileTap={{ scale: 0.995 }}
-                onClick={() => handleOpenBrief(item.id)}
-                className="editorial-surface p-5 sm:p-6 text-left flex flex-col gap-4 cursor-pointer hover:border-[var(--primary)] transition-colors"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink)]">
-                        {item.title}
-                      </h3>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-mono-tabular text-[10px] font-bold uppercase ${
-                          status === "Accepted"
-                            ? "bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)]"
-                            : status === "Declined"
-                            ? "bg-[var(--status-missing-bg)] text-[var(--status-missing-text)]"
-                            : status === "Viewed"
-                            ? "bg-[var(--status-unclear-bg)] text-[var(--status-unclear-text)]"
-                            : "bg-[var(--soft)] text-[var(--ink)]"
-                        }`}
-                      >
-                        {translatePhrase(status)}
-                      </span>
-                    </div>
-                    <span className="text-xs font-mono-tabular text-[var(--ink-secondary)]">
-                      {t("fl.sharedBy", {
-                        by: item.clientLabel,
-                        date: formatSharedDate(item.sharedAt),
-                      })}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="text-right">
-                      <div className="font-mono-tabular text-[10px] font-bold text-[var(--ink-secondary)]">
-                        {t("fl.readinessCap")}
-                      </div>
-                      <div className="font-mono-tabular text-xl font-extrabold text-[var(--primary)]">
-                        {metrics.percentage}%
-                      </div>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-[var(--primary)]" aria-hidden="true" />
-                  </div>
                 </div>
-
-                <p className="text-sm text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
-                  &ldquo;{item.brief.original}&rdquo;
-                </p>
-
-                <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular">
-                  <span className="px-2.5 py-1 rounded-full bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)] font-semibold">
-                    {t("fl.confirmedPill", { count: item.brief.confirmed.length })}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-full bg-[var(--status-unclear-bg)] text-[var(--status-unclear-text)] font-semibold">
-                    {t("fl.unclearPill", { count: item.brief.unclear.length })}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-full bg-[var(--status-missing-bg)] text-[var(--status-missing-text)] font-semibold">
-                    {t("fl.missingPill", { count: item.brief.missing.length })}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-full bg-[var(--soft)] text-[var(--ink)] font-semibold">
-                    {t("fl.questionsPill", { count: item.brief.questions.length })}
-                  </span>
+              ) : (
+                <div className="grid grid-cols-1 gap-4">
+                  {demoItems.map(renderBriefCard)}
                 </div>
-              </motion.button>
-            );
-          })}
-        </div>
-      )}
+              )}
+            </div>
+          </>
+        );
+      })()}
     </section>
   );
 }

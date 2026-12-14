@@ -112,7 +112,7 @@ export function VagueChatbot({
     <motion.section
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      aria-label="AI Clarification Chatbot with Option Chips"
+      aria-label="Guided Clarification with Option Chips"
       className="editorial-surface p-5 sm:p-6 bg-[var(--ink)] text-[var(--bg)] border border-[color-mix(in_srgb,var(--line)_28%,transparent)] shadow-[var(--shadow-offset)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[color-mix(in_srgb,var(--line)_25%,transparent)]">
@@ -123,7 +123,7 @@ export function VagueChatbot({
           <div>
             <div className="font-mono-tabular text-[11px] font-bold text-[var(--soft)] flex items-center gap-1.5">
               <Sparkles className="w-3 h-3" aria-hidden="true" />
-              <span>AI CLARIFICATION CHATBOT</span>
+              <span>GUIDED CLARIFICATION</span>
             </div>
             <div className="text-xs text-[var(--ink-muted-dark)]">
               Tap an option chip or type your own — or skip anytime.

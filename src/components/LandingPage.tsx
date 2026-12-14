@@ -5,6 +5,7 @@ import {
   motion,
   useMotionTemplate,
   useMotionValue,
+  useReducedMotion,
   useScroll,
   useSpring,
 } from "motion/react";
@@ -19,6 +20,7 @@ import { BlueprintCanvas } from "./BlueprintCanvas";
 
 interface LandingPageProps {
   onGetStarted: () => void;
+  onOpenFreelancerDemo?: () => void;
   onSelectPresetAndGo: (preset: DemoPreset) => void;
 }
 
@@ -222,12 +224,15 @@ function CircularReadinessGauge({ percentage, tbcCount }: { percentage: number; 
 
 export function LandingPage({
   onGetStarted,
+  onOpenFreelancerDemo,
   onSelectPresetAndGo,
 }: LandingPageProps) {
   const { t, translatePhrase } = useI18n();
+  const prefersReducedMotion = useReducedMotion();
   const [simIndex, setSimIndex] = useState(0);
   const [stageHovered, setStageHovered] = useState(false);
-  const [dockHover, setDockHover] = useState<string | null>(null);
+  const [heroHeadlineMode, setHeroHeadlineMode] = useState<"quote" | "brand">("quote");
+  const [heroTitleHovered, setHeroTitleHovered] = useState(false);
   const [activeFaqId, setActiveFaqId] = useState<string | null>("how-it-works");
   const [activeBaselineIdx, setActiveBaselineIdx] = useState<number>(0);
 
@@ -252,7 +257,7 @@ export function LandingPage({
   const simSamples: SimSample[] = [
     {
       id: "web",
-      tabLabel: t("landing.sampleBrief"),
+      tabLabel: t("landing.tabWebsite"),
       presetIndex: 0,
       segments: [
         { text: t("landing.simPrefix1") },
@@ -274,6 +279,54 @@ export function LandingPage({
       readiness: 11,
       tbcCount: 4,
     },
+    {
+      id: "mobile",
+      tabLabel: t("landing.tabMobileApp"),
+      presetIndex: 1,
+      segments: [
+        { text: t("landing.simAppPrefix1") },
+        { text: t("landing.simAppSimple"), tone: "unclear" },
+        { text: " " },
+        { text: t("landing.simAppDelivery"), tone: "confirmed" },
+        { text: " " },
+        { text: t("landing.simAppAsap"), tone: "unclear" },
+        { text: t("landing.simAppMid") },
+        { text: t("landing.simAppFlex"), tone: "unclear" },
+        { text: " — " },
+        { text: t("landing.simAppLater"), tone: "unclear" },
+        { text: "." },
+      ],
+      confirmedLabel: t("landing.simAppConfirmed"),
+      unclearLabel: `"${t("landing.simAppSimple")}" · "${t("landing.simAppAsap")}" · "${t("landing.simAppFlex")}" · "${t("landing.simAppLater")}"`,
+      missingLabel: t("landing.simAppMissing"),
+      topQuestion: t("landing.simAppTopQ"),
+      readiness: 14,
+      tbcCount: 5,
+    },
+    {
+      id: "hinglish",
+      tabLabel: t("landing.tabHinglish"),
+      presetIndex: 2,
+      segments: [
+        { text: t("landing.simHglPrefix1") },
+        { text: t("landing.simHglCheap"), tone: "unclear" },
+        { text: " & " },
+        { text: t("landing.simHglModern"), tone: "unclear" },
+        { text: " " },
+        { text: t("landing.simHglShop"), tone: "confirmed" },
+        { text: " " },
+        { text: t("landing.simHglJaldi"), tone: "unclear" },
+        { text: t("landing.simHglMid") },
+        { text: t("landing.simHglLater"), tone: "unclear" },
+        { text: "." },
+      ],
+      confirmedLabel: t("landing.simHglConfirmed"),
+      unclearLabel: `"${t("landing.simHglCheap")}" · "${t("landing.simHglModern")}" · "${t("landing.simHglJaldi")}" · "${t("landing.simHglLater")}"`,
+      missingLabel: t("landing.simHglMissing"),
+      topQuestion: t("landing.simHglTopQ"),
+      readiness: 12,
+      tbcCount: 5,
+    },
   ];
 
   const landingFaqs: Array<{
@@ -287,6 +340,7 @@ export function LandingPage({
     { id: "no-account", question: t("faq.q3"), answer: t("faq.a3") },
     { id: "hinglish-support", question: t("faq.q4"), answer: t("faq.a4") },
     { id: "view-sent-brief", question: t("faq.q5"), answer: t("faq.a5") },
+    { id: "pdf-and-sync", question: t("faq.q6"), answer: t("faq.a6") },
   ];
 
   const activeSim = simSamples[simIndex] ?? simSamples[0];
@@ -305,12 +359,21 @@ export function LandingPage({
   const spotlightBg = useMotionTemplate`radial-gradient(520px circle at ${smoothX}% ${smoothY}%, color-mix(in srgb, var(--primary) 30%, transparent), transparent 65%)`;
 
   useEffect(() => {
-    if (stageHovered || SIM_SAMPLES.length <= 1) return;
+    if (stageHovered || simSamples.length <= 1) return;
     const timer = window.setInterval(() => {
-      setSimIndex((prev) => (prev + 1) % SIM_SAMPLES.length);
+      setSimIndex((prev) => (prev + 1) % simSamples.length);
     }, 5200);
     return () => window.clearInterval(timer);
-  }, [stageHovered]);
+  }, [stageHovered, simSamples.length]);
+
+  useEffect(() => {
+    if (prefersReducedMotion || heroTitleHovered) return;
+    const delayMs = heroHeadlineMode === "quote" ? 3600 : 2700;
+    const timer = window.setTimeout(() => {
+      setHeroHeadlineMode((prev) => (prev === "quote" ? "brand" : "quote"));
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [heroHeadlineMode, heroTitleHovered, prefersReducedMotion]);
 
   const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -339,7 +402,7 @@ export function LandingPage({
       <motion.div
         aria-hidden="true"
         style={{ scaleX: smoothProgress, transformOrigin: "left" }}
-        className="fixed top-0 left-0 right-0 h-[2.5px] bg-[var(--accent-cobalt)] z-50 pointer-events-none"
+        className="fixed top-0 left-0 right-0 h-[2px] bg-[color-mix(in_srgb,var(--ok)_45%,var(--bg))] z-50 pointer-events-none"
       />
 
       {/* 1. HERO MASTHEAD OVER INTERACTIVE BLUEPRINT CANVAS */}
@@ -375,31 +438,103 @@ export function LandingPage({
               <span>{t("landing.kicker3")}</span>
             </motion.div>
 
-            {/* Staggered Word-by-Word Kinetic Display Headline */}
+            {/* Kinetic Display Headline: quote slides left and BriefReady pops up in the exact same position & size */}
             <h2
               id="landing-hero-title"
-              className="text-[clamp(2.5rem,6.4vw,5.4rem)] font-extrabold tracking-[-0.03em] leading-[1.14] text-[var(--ink-primary)] flex flex-wrap justify-center gap-x-[0.26em] gap-y-1 [text-wrap:balance]"
+              onMouseEnter={() => setHeroTitleHovered(true)}
+              onMouseLeave={() => setHeroTitleHovered(false)}
+              className="relative grid place-items-center w-full text-[clamp(2.5rem,6.4vw,5.4rem)] font-extrabold tracking-[-0.03em] leading-[1.14] text-[var(--ink-primary)] overflow-hidden py-2"
             >
-              {heroWords.map((word, idx) => (
-                <motion.span
-                  key={`${word.text}-${idx}`}
-                  initial={{ y: 18, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{
-                    duration: 0.45,
-                    delay: 0.04 + idx * 0.05,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  className={`inline-block ${
-                    word.serif
-                      ? "font-editorial-serif font-semibold tracking-[-0.01em] px-[0.06em] text-[var(--accent-cobalt)]"
-                      : ""
-                  }`}
-                >
-                  {word.text}
-                </motion.span>
-              ))}
+              {/* Invisible sizer locks height & center point so switching causes zero layout shift */}
+              <span
+                aria-hidden="true"
+                className="col-start-1 row-start-1 invisible pointer-events-none select-none flex flex-wrap justify-center gap-x-[0.26em] gap-y-1 [text-wrap:balance]"
+              >
+                {heroWords.map((word, idx) => (
+                  <span
+                    key={`sizer-${word.text}-${idx}`}
+                    className={`inline-block ${
+                      word.serif ? "font-editorial-serif font-semibold tracking-[-0.01em] px-[0.06em]" : ""
+                    }`}
+                  >
+                    {word.text}
+                  </span>
+                ))}
+              </span>
+
+              <AnimatePresence initial={false}>
+                {heroHeadlineMode === "quote" ? (
+                  <motion.span
+                    key="hero-quote"
+                    initial={{ x: 72, opacity: 0, filter: "blur(4px)" }}
+                    animate={{ x: 0, opacity: 1, filter: "blur(0px)" }}
+                    exit={{ x: -110, opacity: 0, filter: "blur(6px)" }}
+                    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                    className="col-start-1 row-start-1 flex flex-wrap justify-center gap-x-[0.26em] gap-y-1 [text-wrap:balance]"
+                  >
+                    {heroWords.map((word, idx) => (
+                      <motion.span
+                        key={`${word.text}-${idx}`}
+                        initial={{ y: 14, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        transition={{
+                          duration: 0.42,
+                          delay: 0.03 + idx * 0.04,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        className={`inline-block ${
+                          word.serif
+                            ? "font-editorial-serif font-semibold tracking-[-0.01em] px-[0.06em] text-[var(--accent-cobalt)]"
+                            : ""
+                        }`}
+                      >
+                        {word.text}
+                      </motion.span>
+                    ))}
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="hero-brand"
+                    initial={{ scale: 0.72, y: 16, opacity: 0, filter: "blur(4px)" }}
+                    animate={{
+                      scale: 1,
+                      y: 0,
+                      opacity: 1,
+                      filter: "blur(0px)",
+                      transition: {
+                        scale: { type: "spring", stiffness: 360, damping: 24, delay: 0.14 },
+                        y: { type: "spring", stiffness: 360, damping: 24, delay: 0.14 },
+                        opacity: { duration: 0.3, delay: 0.14 },
+                        filter: { duration: 0.3, delay: 0.14 },
+                      },
+                    }}
+                    exit={{
+                      scale: 0.9,
+                      x: -72,
+                      opacity: 0,
+                      filter: "blur(4px)",
+                      transition: { duration: 0.34, ease: [0.4, 0, 0.2, 1] },
+                    }}
+                    className="col-start-1 row-start-1 inline-flex items-baseline justify-center whitespace-nowrap text-[clamp(3.2rem,8.6vw,7.2rem)] font-black tracking-[-0.04em] leading-none"
+                  >
+                    <span className="[-webkit-text-stroke:0.022em_currentColor]">Brief</span>
+                    <span className="font-editorial-serif font-black tracking-[-0.02em] text-[var(--accent-cobalt)] [-webkit-text-stroke:0.016em_currentColor]">
+                      Ready
+                    </span>
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </h2>
+
+            {/* Clear 1-sentence value prop for first-time visitors */}
+            <motion.p
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.24 }}
+              className="max-w-2xl text-sm sm:text-base text-[var(--ink-secondary)] leading-relaxed text-balance"
+            >
+              {t("landing.heroSubtitle")}
+            </motion.p>
 
             {/* Floating Kinetic Telemetry Badges */}
             <motion.div
@@ -433,7 +568,7 @@ export function LandingPage({
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: 0.44 }}
-              className="flex items-center justify-center pt-1"
+              className="flex flex-wrap items-center justify-center gap-3 pt-1"
             >
               <motion.button
                 type="button"
@@ -448,6 +583,18 @@ export function LandingPage({
                   aria-hidden="true"
                 />
               </motion.button>
+
+              {onOpenFreelancerDemo && (
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -2 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={onOpenFreelancerDemo}
+                  className="editorial-btn-ghost bg-[var(--surface)] px-6 py-4 text-sm sm:text-base font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <span>{t("landing.exploreFreelancer")}</span>
+                </motion.button>
+              )}
             </motion.div>
 
             <motion.div
@@ -492,88 +639,54 @@ export function LandingPage({
             className="pointer-events-none absolute inset-0 z-0"
           />
 
-          {/* Architectural Crossbar */}
-          <div className="relative z-10 grid grid-cols-2 lg:grid-cols-12 border-b border-[color-mix(in_srgb,var(--bg)_14%,transparent)] text-xs items-center">
-            <div className="lg:col-span-2 px-5 py-3.5 flex items-center gap-4 font-mono-tabular text-[var(--ink-muted-dark)]">
-              <a href="#compare" className="hover:text-[var(--bg)] transition-colors">
-                {t("landing.stageCompare")}
-              </a>
-              <a href="#faq" className="hover:text-[var(--bg)] transition-colors">
-                {t("landing.stageFaq")}
-              </a>
+          {/* Flush Full-Bleed Stage Top Bar */}
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-8 lg:px-12 py-4 border-b border-[color-mix(in_srgb,var(--bg)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg)_3%,transparent)]">
+            <div className="flex items-center gap-3 text-xs font-mono-tabular text-[var(--ink-muted-dark)]">
+              <span className="text-[var(--bg)] font-bold tracking-wide">
+                {t("landing.liveAuditFlow")}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{t("landing.liveSampleAudit")}</span>
             </div>
-            <div className="hidden lg:flex lg:col-span-3 px-4 py-3.5 border-l border-[color-mix(in_srgb,var(--bg)_14%,transparent)] items-center justify-center font-editorial-serif text-base text-[var(--bg)]/90">
-              {t("landing.stageBuckets")}
-            </div>
-            <div className="hidden lg:flex lg:col-span-3 px-4 py-3.5 border-l border-[color-mix(in_srgb,var(--bg)_14%,transparent)] items-center justify-center font-editorial-serif text-xl font-medium text-[var(--bg)]">
-              BriefReady
-            </div>
-            <div className="hidden lg:flex lg:col-span-2 px-4 py-3.5 border-l border-[color-mix(in_srgb,var(--bg)_14%,transparent)] items-center justify-center font-editorial-serif text-sm text-[var(--bg)]/90 whitespace-nowrap">
-              {t("landing.stageTagline")}
-            </div>
-            <div className="lg:col-span-2 px-3 py-2 flex justify-end">
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.96 }}
-                onClick={onGetStarted}
-                className="group px-4 py-2 rounded-full bg-[var(--primary)] hover:bg-[var(--accent-cobalt-hover)] text-[var(--on-primary)] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shadow-[0_6px_20px_-4px_color-mix(in_srgb,var(--primary)_55%,transparent)]"
-              >
-                <span>{t("landing.getStarted")}</span>
-                <ArrowRight
-                  className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </motion.button>
+
+            <div role="tablist" aria-label="Sample client message" className="flex flex-wrap gap-2">
+              {simSamples.map((sample, idx) => {
+                const isActive = idx === simIndex;
+                return (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setSimIndex(idx)}
+                    className={`relative px-3.5 py-1.5 rounded-full text-xs font-mono-tabular font-semibold transition-colors cursor-pointer ${
+                      isActive
+                        ? "text-[var(--on-primary)]"
+                        : "text-[var(--ink-muted-dark)] hover:text-[var(--bg)]"
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="obsidianSimPill"
+                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-[var(--primary)] rounded-full -z-10"
+                      />
+                    )}
+                    {sample.tabLabel}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Stage Interior */}
-          <div className="relative px-5 sm:px-8 lg:px-12 pt-8 sm:pt-10 pb-12 sm:pb-14">
+          <div className="relative px-5 sm:px-8 lg:px-12 py-8 sm:py-10">
             {/* 3D Perspective Grid Floor */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-0 h-56 overflow-hidden opacity-60 [mask-image:linear-gradient(to_bottom,transparent,var(--ink)_45%,var(--ink))]"
             >
               <div className="perspective-floor w-full h-[360px]" />
-            </div>
-
-            {/* Simulator Header Tabs */}
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[color-mix(in_srgb,var(--bg)_14%,transparent)] pb-4 mb-7">
-              <div className="flex items-center gap-3 text-xs font-mono-tabular text-[var(--ink-muted-dark)]">
-                <span className="text-[var(--bg)] font-bold">{t("landing.liveAuditFlow")}</span>
-                <span aria-hidden="true">·</span>
-                <span>{t("landing.liveSampleAudit")}</span>
-              </div>
-
-              <div role="tablist" aria-label="Sample client message" className="flex flex-wrap gap-2">
-                {simSamples.map((sample, idx) => {
-                  const isActive = idx === simIndex;
-                  return (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setSimIndex(idx)}
-                      className={`relative px-3.5 py-1.5 rounded-full text-xs font-mono-tabular font-semibold transition-colors cursor-pointer ${
-                        isActive
-                          ? "text-[var(--on-primary)]"
-                          : "text-[var(--ink-muted-dark)] hover:text-[var(--bg)]"
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="obsidianSimPill"
-                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 bg-[var(--primary)] rounded-full -z-10"
-                        />
-                      )}
-                      {sample.tabLabel}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Split Stage: Quote + SVG Bezier Tree (Left) | Circular Readiness Gauge (Right) */}
@@ -749,53 +862,6 @@ export function LandingPage({
                 </div>
               </motion.div>
             </AnimatePresence>
-
-            {/* Floating Glass Dock with Pill CTA */}
-            <div className="relative z-10 mt-10 flex justify-center">
-              <motion.div
-                onMouseLeave={() => setDockHover(null)}
-                className="inline-flex flex-wrap items-center justify-center gap-1.5 p-1.5 bg-[var(--bg-obsidian-elevated)]/95 backdrop-blur-md border border-[color-mix(in_srgb,var(--bg)_18%,transparent)] rounded-full shadow-2xl"
-              >
-                <span className="px-3.5 py-2 font-mono-tabular text-xs font-extrabold text-[var(--bg)] bg-[var(--ink)] rounded-full">
-                  B.
-                </span>
-
-                {[
-                  { id: "compare", label: t("nav.beforeAfter"), href: "#compare" },
-                  { id: "faq", label: t("nav.faq"), href: "#faq" },
-                ].map((link) => (
-                  <a
-                    key={link.id}
-                    href={link.href}
-                    onMouseEnter={() => setDockHover(link.id)}
-                    className="relative px-3.5 py-2 text-xs font-medium text-[var(--ink-muted-dark)] hover:text-[var(--bg)] rounded-full transition-colors whitespace-nowrap"
-                  >
-                    {dockHover === link.id && (
-                      <motion.span
-                        layoutId="dockHoverPill"
-                        transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                        className="absolute inset-0 bg-[color-mix(in_srgb,var(--bg)_14%,transparent)] rounded-full -z-10"
-                      />
-                    )}
-                    {link.label}
-                  </a>
-                ))}
-
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={onGetStarted}
-                  className="group px-4 py-2 text-xs font-bold text-[var(--on-primary)] bg-[var(--primary)] hover:bg-[var(--accent-cobalt-hover)] rounded-full transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <span>{t("landing.getStarted")}</span>
-                  <ArrowRight
-                    className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
-                </motion.button>
-              </motion.div>
-            </div>
           </div>
         </motion.div>
 

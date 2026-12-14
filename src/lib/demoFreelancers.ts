@@ -1,4 +1,5 @@
 import type { Brief, ProjectStage } from "../types/brief";
+import { analyzeBriefLocally } from "./ruleDetector";
 
 export type BriefProjectType = "website" | "app" | "logo";
 
@@ -167,10 +168,100 @@ export function matchDemoFreelancerFromAccount(
   return null;
 }
 
+function buildSeedDemoBriefs(): LocalSentBrief[] {
+  const now = Date.now();
+  const twoHoursAgo = new Date(now - 2 * 60 * 60 * 1000).toISOString();
+  const twoDaysAgo = new Date(now - 48 * 60 * 60 * 1000).toISOString();
+  const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+
+  // Seed 1: Incoming "Sent" brief ready for the judge to open, inspect, export PDF, or accept
+  const bakeryRaw =
+    "Build a 5-page ecommerce website for my bakery with product catalog, cart, and UPI payment. Launch in 2 weeks with Rs 25,000 fixed budget.";
+  const bakeryBrief = analyzeBriefLocally(bakeryRaw);
+  bakeryBrief.missing = bakeryBrief.missing.map((m, idx) =>
+    idx < bakeryBrief.missing.length - 1
+      ? {
+          ...m,
+          resolved: true,
+          answer:
+            m.category.toLowerCase().includes("content")
+              ? "Client will supply menu copy and 30 product photos 48 hours before kickoff."
+              : m.category.toLowerCase().includes("acceptance")
+              ? "Mobile + desktop responsive check and 1 live test UPI order before final sign-off."
+              : "Confirmed in kickoff brief — 50% upfront, 50% on staging sign-off.",
+        }
+      : m
+  );
+  bakeryBrief.deliverables = bakeryBrief.deliverables.map((d, idx) =>
+    idx < bakeryBrief.deliverables.length - 1 ? { ...d, status: "CONFIRMED" } : d
+  );
+
+  // Seed 2: Active "Accepted" brief so the Freelancer Earnings Dashboard starts populated
+  const clinicRaw =
+    "Create a 6-page responsive website for our dental clinic with appointment booking form, doctor profiles, and WhatsApp button. Budget Rs 42,000, launch by next month.";
+  const clinicBrief = analyzeBriefLocally(clinicRaw);
+  clinicBrief.unclear = clinicBrief.unclear.map((u) => ({
+    ...u,
+    clarification: "Clean clinical aesthetic with high-contrast typography and fast mobile load.",
+  }));
+  clinicBrief.missing = clinicBrief.missing.map((m) => ({
+    ...m,
+    resolved: true,
+    answer:
+      m.category.toLowerCase().includes("content")
+        ? "Clinic provides doctor headshots, services list, and domain access on Day 1."
+        : m.category.toLowerCase().includes("acceptance")
+        ? "All 6 pages tested on mobile + booking form emails verified by clinic manager."
+        : "Rs 42,000 fixed (40% deposit, 60% on launch) — 2 revision rounds included.",
+  }));
+  clinicBrief.deliverables = clinicBrief.deliverables.map((d) => ({
+    ...d,
+    status: "CONFIRMED",
+  }));
+
+  const riya = DEMO_FREELANCERS[0];
+  return [
+    {
+      id: "seed-brf-bakery-01",
+      title: "5-page bakery ecommerce website with UPI checkout",
+      clientName: "Ananya Verma (Demo Client)",
+      freelancerId: riya.id,
+      freelancerName: riya.name,
+      freelancerPronoun: riya.pronoun,
+      status: "Sent",
+      stage: "MATCHED",
+      brief: bakeryBrief,
+      sentAt: twoHoursAgo,
+      updatedAt: twoHoursAgo,
+      freelancerQuestions: [],
+    },
+    {
+      id: "seed-brf-clinic-02",
+      title: "6-page dental clinic website with appointment booking",
+      clientName: "Dr. Kabir Malhotra (Demo Client)",
+      freelancerId: riya.id,
+      freelancerName: riya.name,
+      freelancerPronoun: riya.pronoun,
+      status: "Accepted",
+      stage: "IN_PROGRESS",
+      brief: clinicBrief,
+      sentAt: twoDaysAgo,
+      viewedAt: twoDaysAgo,
+      decidedAt: oneDayAgo,
+      updatedAt: oneDayAgo,
+      freelancerQuestions: [],
+    },
+  ];
+}
+
 export function loadLocalSentBriefs(): LocalSentBrief[] {
   try {
     const raw = window.localStorage.getItem(LOCAL_SENT_BRIEFS_KEY);
-    if (!raw) return [];
+    if (raw === null) {
+      const seeded = buildSeedDemoBriefs();
+      saveLocalSentBriefs(seeded);
+      return seeded;
+    }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed as LocalSentBrief[];

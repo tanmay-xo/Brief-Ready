@@ -1,0 +1,393 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShareCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 24 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidDeliveryStatus(status) {
+      return status is string && status in [
+        'Sent',
+        'Viewed',
+        'Accepted',
+        'Change Requested',
+        'Declined',
+        'Completed'
+      ];
+    }
+
+    function isValidStage(stage) {
+      return stage is string && stage in [
+        'SENT',
+        'VIEWED',
+        'ACCEPTED',
+        'IN_PROGRESS',
+        'CHANGE_REQUESTED',
+        'DELIVERED',
+        'DECLINED'
+      ];
+    }
+
+    function isTerminalStage(stage) {
+      return stage == 'DELIVERED' || stage == 'DECLINED';
+    }
+
+    function isValidRole(role) {
+      return role is string && role in ['client', 'freelancer'];
+    }
+
+    function isValidMapList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidSharedBrief(data, code) {
+      return data.keys().hasAll([
+          'shareCode',
+          'title',
+          'clientUid',
+          'clientName',
+          'freelancerUid',
+          'freelancerName',
+          'deliveryStatus',
+          'stage',
+          'readinessPercentage',
+          'original',
+          'confirmed',
+          'unclear',
+          'missing',
+          'deliverables',
+          'questions',
+          'mode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shareCode',
+          'title',
+          'clientUid',
+          'clientName',
+          'freelancerUid',
+          'freelancerName',
+          'deliveryStatus',
+          'stage',
+          'readinessPercentage',
+          'original',
+          'confirmed',
+          'unclear',
+          'missing',
+          'deliverables',
+          'questions',
+          'mode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.shareCode == code
+        && isValidShareCode(data.shareCode)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && isValidId(data.clientUid)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80
+        && data.freelancerUid is string
+        && (data.freelancerUid == '' || isValidId(data.freelancerUid))
+        && data.freelancerName is string && data.freelancerName.size() <= 80
+        && isValidDeliveryStatus(data.deliveryStatus)
+        && isValidStage(data.stage)
+        && data.readinessPercentage is number
+        && data.readinessPercentage >= 0 && data.readinessPercentage <= 100
+        && data.original is string && data.original.size() >= 1 && data.original.size() <= 5200
+        && isValidMapList(data.confirmed, 50)
+        && isValidMapList(data.unclear, 50)
+        && isValidMapList(data.missing, 25)
+        && isValidMapList(data.deliverables, 60)
+        && isValidMapList(data.questions, 30)
+        && data.mode is string && data.mode in ['rules', 'manual']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBriefMessage(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'authorRole', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'authorRole', 'text', 'createdAt'])
+        && isValidId(data.authorUid)
+        && data.authorUid == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidRole(data.authorRole)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidChangeRequest(data) {
+      return data.keys().hasAll([
+          'authorUid',
+          'authorName',
+          'summary',
+          'proposedImpact',
+          'status',
+          'clientResponse',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorUid',
+          'authorName',
+          'summary',
+          'proposedImpact',
+          'status',
+          'clientResponse',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600
+        && data.proposedImpact is string && data.proposedImpact.size() <= 300
+        && data.status is string && data.status in ['PENDING', 'ACCEPTED', 'DISCUSS']
+        && data.clientResponse is string && data.clientResponse.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStageEvent(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'stage', 'note', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'stage', 'note', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && isValidRole(data.actorRole)
+        && isValidStage(data.stage)
+        && data.note is string && data.note.size() <= 240
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function briefExists(code) {
+      return exists(/databases/$(database)/documents/sharedBriefs/$(code));
+    }
+
+    function briefData(code) {
+      return get(/databases/$(database)/documents/sharedBriefs/$(code)).data;
+    }
+
+    function isBriefParticipant(code) {
+      return briefExists(code)
+        && (briefData(code).clientUid == request.auth.uid
+          || briefData(code).freelancerUid == request.auth.uid);
+    }
+
+    function isBriefClient(code) {
+      return briefExists(code) && briefData(code).clientUid == request.auth.uid;
+    }
+
+    function isBriefFreelancerOrOwner(code) {
+      return briefExists(code)
+        && (briefData(code).freelancerUid == request.auth.uid
+          || (briefData(code).freelancerUid == '' && briefData(code).clientUid == request.auth.uid));
+    }
+
+    // --- SHARED BRIEFS COLLECTION ---
+    match /sharedBriefs/{shareCode} {
+      // Single-doc get: client, claimed freelancer, or verified user holding the exact unclaimed shareCode
+      allow get: if isVerifiedUser()
+        && isValidShareCode(shareCode)
+        && (
+          existing().clientUid == request.auth.uid
+          || existing().freelancerUid == request.auth.uid
+          || existing().freelancerUid == ''
+        );
+
+      // Secure list query: strictly scoped to briefs where caller is clientUid or freelancerUid
+      allow list: if isVerifiedUser()
+        && (
+          existing().clientUid == request.auth.uid
+          || existing().freelancerUid == request.auth.uid
+        );
+
+      // Client creates a new shared brief under an unclaimed share code
+      allow create: if isVerifiedUser()
+        && isValidShareCode(shareCode)
+        && isValidSharedBrief(incoming(), shareCode)
+        && incoming().clientUid == request.auth.uid
+        && incoming().freelancerUid == ''
+        && incoming().deliveryStatus == 'Sent'
+        && incoming().stage == 'SENT'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based update with mandatory validation helper & terminal-state lock
+      allow update: if isVerifiedUser()
+        && isValidShareCode(shareCode)
+        && isValidSharedBrief(incoming(), shareCode)
+        && incoming().clientUid == existing().clientUid
+        && incoming().shareCode == existing().shareCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().original == existing().original
+        && incoming().updatedAt == request.time
+        && !isTerminalStage(existing().stage)
+        && (
+          // Action 1: Freelancer claims an unclaimed brief by exact link/code
+          (
+            existing().freelancerUid == ''
+            && incoming().freelancerUid == request.auth.uid
+            && incoming().stage in ['VIEWED', 'ACCEPTED']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'freelancerUid',
+              'freelancerName',
+              'deliveryStatus',
+              'stage',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Freelancer (or solo client testing unclaimed brief) updates stage/status
+          (
+            (existing().freelancerUid == request.auth.uid
+              || (existing().freelancerUid == '' && existing().clientUid == request.auth.uid))
+            && incoming().freelancerUid == existing().freelancerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'deliveryStatus',
+              'stage',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Client updates clarified scope fields or responds to change request status
+          (
+            existing().clientUid == request.auth.uid
+            && incoming().freelancerUid == existing().freelancerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'confirmed',
+              'unclear',
+              'missing',
+              'deliverables',
+              'readinessPercentage',
+              'deliveryStatus',
+              'stage',
+              'updatedAt'
+            ])
+          )
+        );
+
+      // Only the client who created the brief can delete it
+      allow delete: if isVerifiedUser()
+        && isValidShareCode(shareCode)
+        && existing().clientUid == request.auth.uid;
+
+      // --- SUBCOLLECTION: REAL-TIME FOLLOW-UP QUESTIONS & REPLIES ---
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(messageId)
+          && isBriefParticipant(shareCode);
+
+        allow list: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isBriefParticipant(shareCode);
+
+        allow create: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(messageId)
+          && isValidBriefMessage(incoming())
+          && (
+            (incoming().authorRole == 'client' && isBriefClient(shareCode))
+            || (incoming().authorRole == 'freelancer' && isBriefFreelancerOrOwner(shareCode))
+          );
+
+        allow update, delete: if false;
+      }
+
+      // --- SUBCOLLECTION: STRUCTURED CHANGE REQUESTS ---
+      match /changeRequests/{changeRequestId} {
+        allow get: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(changeRequestId)
+          && isBriefParticipant(shareCode);
+
+        allow list: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isBriefParticipant(shareCode);
+
+        allow create: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(changeRequestId)
+          && isValidChangeRequest(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().status == 'PENDING'
+          && incoming().clientResponse == ''
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBriefFreelancerOrOwner(shareCode);
+
+        allow update: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(changeRequestId)
+          && isValidChangeRequest(incoming())
+          && incoming().authorUid == existing().authorUid
+          && incoming().authorName == existing().authorName
+          && incoming().summary == existing().summary
+          && incoming().proposedImpact == existing().proposedImpact
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'ACCEPTED'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'clientResponse',
+            'updatedAt'
+          ])
+          && isBriefClient(shareCode);
+
+        allow delete: if false;
+      }
+
+      // --- SUBCOLLECTION: STAGE ACTIVITY TIMELINE ---
+      match /stageEvents/{eventId} {
+        allow get: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(eventId)
+          && isBriefParticipant(shareCode);
+
+        allow list: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isBriefParticipant(shareCode);
+
+        allow create: if isVerifiedUser()
+          && isValidShareCode(shareCode)
+          && isValidId(eventId)
+          && isValidStageEvent(incoming())
+          && (
+            (incoming().actorRole == 'client' && isBriefClient(shareCode))
+            || (incoming().actorRole == 'freelancer' && isBriefFreelancerOrOwner(shareCode))
+          );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

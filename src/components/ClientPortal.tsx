@@ -391,7 +391,7 @@ export function ClientPortal({
             </div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--status-confirmed-bg)] text-[var(--status-confirmed-text)] text-xs font-mono-tabular font-bold">
               <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Auto-masks emails &amp; phones before AI analysis</span>
+              <span>Auto-masks emails &amp; phones before local analysis</span>
             </span>
           </div>
 

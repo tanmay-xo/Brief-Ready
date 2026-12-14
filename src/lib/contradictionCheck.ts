@@ -88,7 +88,7 @@ export function detectContradictions(brief: Brief): ContradictionWarning[] {
   if (unverifiedCount > 0) {
     warnings.push({
       id: "contra-unverified-quotes",
-      title: "Unverified AI Quote Detected",
+      title: "Unverified Quote Detected",
       detail: `${unverifiedCount} extracted phrase(s) could not be matched character-for-character inside the locked evidence.`,
       severity: "high",
     });
