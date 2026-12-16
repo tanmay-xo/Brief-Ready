@@ -5,6 +5,7 @@ import {
   Check,
   Globe,
   HelpCircle,
+  LogOut,
   UserCheck,
 } from "lucide-react";
 import { useI18n } from "../lib/i18n";
@@ -24,6 +25,8 @@ interface HeaderBarProps {
   onSelectRole: (role: ActiveRole) => void;
   onOpenHelp: () => void;
   onOpenLanguage: () => void;
+  demoUserName?: string | null;
+  onSignOutDemo?: () => void;
 }
 
 export function HeaderBar({
@@ -37,6 +40,8 @@ export function HeaderBar({
   onSelectRole,
   onOpenHelp,
   onOpenLanguage,
+  demoUserName,
+  onSignOutDemo,
 }: HeaderBarProps) {
   const { currentLanguageOption, t } = useI18n();
 
@@ -198,6 +203,19 @@ export function HeaderBar({
             >
               <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{t("nav.guide")}</span>
+            </button>
+          )}
+
+          {demoUserName && onSignOutDemo && (
+            <button
+              type="button"
+              onClick={onSignOutDemo}
+              title={`${demoUserName} — ${t("login.signOut")}`}
+              aria-label={t("login.signOut")}
+              className="navbar-glass-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{t("login.signOut")}</span>
             </button>
           )}
         </div>

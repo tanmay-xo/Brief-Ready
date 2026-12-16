@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2 } from "lucide-react";
 import { CLIENT_MAX_CHAR_LIMIT, ClientGuidedFlow } from "./components/ClientGuidedFlow";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { DemoLoginModal, type DemoAccountInfo } from "./components/DemoLoginModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FooterReadme } from "./components/FooterReadme";
 import { FreelancerInbox, type FreelancerSharedBrief } from "./components/FreelancerInbox";
@@ -182,6 +183,8 @@ function AppContent() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const [demoSession, setDemoSession] = useState<DemoAccountInfo | null>(null);
+  const [loginModalRole, setLoginModalRole] = useState<ActiveRole | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<
     | { type: "reset" }
     | { type: "preset"; preset: DemoPreset }
@@ -445,8 +448,37 @@ function AppContent() {
   }, []);
 
   const handleGetStarted = useCallback(() => {
-    handleSelectRole("client");
-  }, [handleSelectRole]);
+    if (demoSession?.role === "client") {
+      handleSelectRole("client");
+      return;
+    }
+    setLoginModalRole("client");
+  }, [demoSession, handleSelectRole]);
+
+  const handleOpenFreelancerDemo = useCallback(() => {
+    if (demoSession?.role === "freelancer") {
+      handleSelectRole("freelancer");
+      return;
+    }
+    setLoginModalRole("freelancer");
+  }, [demoSession, handleSelectRole]);
+
+  const handleDemoLoginSuccess = useCallback(
+    (account: DemoAccountInfo) => {
+      setDemoSession(account);
+      setLoginModalRole(null);
+      showToast(t("login.toastSignedIn", { name: account.name }));
+      handleSelectRole(account.role);
+    },
+    [handleSelectRole, showToast, t]
+  );
+
+  const handleDemoSignOut = useCallback(() => {
+    setDemoSession(null);
+    setLoginModalRole(null);
+    handleGoLanding();
+    showToast(t("login.toastSignedOut"));
+  }, [handleGoLanding, showToast, t]);
 
   const handleAnalyze = () => {
     const trimmed = draftInput.trim();
@@ -777,6 +809,8 @@ function AppContent() {
         onSelectRole={handleSelectRole}
         onOpenHelp={() => setHelpOpen(true)}
         onOpenLanguage={() => setLanguageOpen(true)}
+        demoUserName={demoSession?.name ?? null}
+        onSignOutDemo={handleDemoSignOut}
       />
 
       <main
@@ -795,7 +829,7 @@ function AppContent() {
             >
               <LandingPage
                 onGetStarted={handleGetStarted}
-                onOpenFreelancerDemo={() => handleSelectRole("freelancer")}
+                onOpenFreelancerDemo={handleOpenFreelancerDemo}
                 onSelectPresetAndGo={handleSelectPreset}
               />
             </motion.div>
@@ -947,6 +981,13 @@ function AppContent() {
           const nextTemplate = TRANSLATIONS[opt.code]["lang.switchedToast"];
           showToast(nextTemplate.replace("{name}", opt.nativeName));
         }}
+      />
+
+      <DemoLoginModal
+        open={loginModalRole !== null}
+        initialRole={loginModalRole ?? "client"}
+        onClose={() => setLoginModalRole(null)}
+        onSuccess={handleDemoLoginSuccess}
       />
 
       <AnimatePresence>

@@ -77,6 +77,17 @@ http://localhost:3000
 
 ---
 
+## Demo Login Accounts
+
+Clicking **Get Started** or **Explore Freelancer Demo** on the landing page opens the demo login dialog. Judges can either enter the credentials below or click **Auto-fill** / **Continue with Demo Account** inside the dialog:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| **Client Demo** | `demo.client@briefready.app` | `BriefReady2026` |
+| **Freelancer Demo** | `demo.freelancer@briefready.app` | `BriefReady2026` |
+
+---
+
 ## 2-Minute Judge Walkthrough
 
 1. **Explore the Landing Page & Live Audit Flow**  
