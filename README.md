@@ -1,85 +1,50 @@
 # BriefReady
 
-**Turn vague, messy client messages into structured, quote-verified, sign-off-ready project briefs — with zero AI APIs.**
+**Turn messy, vague client messages into clear, quote-verified, sign-off-ready project briefs — with zero AI APIs.**
 
-BriefReady is a deterministic project-scoping workspace built for freelancers, agencies, and clients. It analyzes raw requests (plain text, casual chat messages, or uploaded `.txt` / `.docx` / `.pdf` files), detects missing requirements, contradictions, and scope risks, guides clients through fast one-tap clarifications, and generates a branded PDF sign-off brief that syncs live across devices.
-
----
-
-## Key Features
-
-- **100% Deterministic Rule Engine (No AI / LLM API Keys Required)**  
-  All brief extraction, gap detection, scope-risk scoring, contradiction checks, and gibberish validation run locally in the browser—fast, predictable, private, and free of hallucinations.
-- **Quote-Verified Evidence & PII Masking**  
-  Every extracted requirement links directly back to the exact quote in the client's original message, with optional automatic masking for emails, phone numbers, and personal details.
-- **Smart Input Validation**  
-  Automatically catches gibberish, keyboard-smash text, or meaningless inputs and prompts for a valid project request before generating a brief.
-- **3-Step Client Guided Flow & Freelancer Workspace**  
-  Clients describe their project, tap quick clarification chips for missing details (budget, timeline, deliverables, platform, etc.), and lock in a clear scope. Freelancers receive an organized brief with risk radar, contradiction alerts, stage tracking, and change-request handling.
-- **Live Cross-Device Sync (`BR-XXXXXX` Share Codes)**  
-  Publish any brief to generate a short `BR-XXXXXX` code synced via Firebase Firestore so clients and freelancers can collaborate across tabs or devices in real time.
-- **Client Request History**  
-  Automatically tracks sent and saved client requests with quick re-open and post-send navigation prompts.
-- **Multi-Format Import & Branded Exports**  
-  Import `.txt`, `.docx`, or `.pdf` files directly into the brief analyzer, and export finished briefs as a **Branded PDF Scope Sign-Off**, Markdown, JSON, Email, or WhatsApp-ready summary.
-- **5-Language Support**  
-  Complete UI and brief localization in **English**, **Hinglish**, **Hindi**, **German**, and **Russian**.
+BriefReady is a deterministic project-scoping workspace for freelancers, agencies, and clients. It analyzes raw requests (plain text, casual chat/Hinglish messages, or uploaded `.txt` / `.docx` / `.pdf` files), catches missing requirements, contradictions, and gibberish inputs, guides clients through fast one-tap clarifications, and generates a branded PDF sign-off brief that syncs live across devices.
 
 ---
 
-## Quick Start (Run Locally)
+## Run Locally in 3 Steps
 
-No external AI API keys or `.env` configuration are required to run BriefReady locally.
+> **Zero setup required:** No `.env` file and no external AI API keys are needed. Clone, install, and run.
 
 ### Prerequisites
-- **Node.js** v18 or higher
-- **npm** v9 or higher
+- **Node.js** `v18` or higher (`node -v`)
+- **npm** `v9` or higher (`npm -v`)
 
-### 1. Clone the Repository
+### 1. Clone the repository
 ```bash
-git clone <your-github-repo-url>
-cd <your-repo-folder>
+git clone https://github.com/<your-username>/<your-repo-name>.git
+cd <your-repo-name>
 ```
 
-### 2. Install Dependencies
+### 2. Install dependencies
 ```bash
 npm install
 ```
 
-### 3. Start the Development Server
+### 3. Start the app
 ```bash
 npm run dev
 ```
 
-The app (React frontend + Express backend via Vite middleware) will start on:
+Open **`http://localhost:3000`** in your browser.
 
-```
-http://localhost:3000
-```
+### Quick Troubleshooting
 
-> **Note:** If you only want to run a static frontend build (for example, when previewing a production bundle):
-> ```bash
-> npm run build
-> npm run preview
-> ```
-
----
-
-## Available Scripts
-
-| Command | Description |
+| Issue | Fix |
 | --- | --- |
-| `npm run dev` | Starts the local full-stack development server on `http://localhost:3000` |
-| `npm run build` | Builds the production client bundle into `dist/` |
-| `npm start` | Runs the production Express server (`server.ts`) serving the built app |
-| `npm run preview` | Serves the Vite production build locally |
-| `npm run lint` | Runs TypeScript strict type checking (`tsc --noEmit`) |
+| Port `3000` is already in use | Run `PORT=3001 npm run dev` and open `http://localhost:3001` |
+| Static production preview only | Run `npm run build && npm run preview` |
+| Verify TypeScript types | Run `npm run lint` |
 
 ---
 
 ## Demo Login Accounts
 
-Clicking **Get Started** or **Explore Freelancer Demo** on the landing page opens the demo login dialog. Judges can either enter the credentials below or click **Auto-fill** / **Continue with Demo Account** inside the dialog:
+Clicking **Get Started** or **Explore Freelancer Demo** on the landing page opens the themed login dialog. You can either enter the credentials below manually or click **Auto-fill** / **Continue with Demo Account** inside the dialog. Once signed in, use the **Sign out** button in the top bar to switch accounts or return to the login prompt.
 
 | Role | Email | Password |
 | --- | --- | --- |
@@ -90,66 +55,113 @@ Clicking **Get Started** or **Explore Freelancer Demo** on the landing page open
 
 ## 2-Minute Judge Walkthrough
 
-1. **Explore the Landing Page & Live Audit Flow**  
-   Open `http://localhost:3000` and switch between the **Website**, **Mobile App**, and **Casual Chat** presets in the Live Audit section to see instant gap detection and readiness scoring in action.
-2. **Test the Client Guided Flow (`Write a Request`)**  
-   - Try typing random gibberish (e.g., `asdfghjkl qwert`) to verify instant meaningless-input validation.  
-   - Then paste a real messy request (or upload a `.txt` / `.docx` / `.pdf` file) and click analyze.  
-   - Tap the suggested clarification chips to resolve missing scope items and watch the readiness score and Scope Risk Radar update live.
-3. **Export & Send**  
-   - Download the **Branded PDF Scope Sign-Off** or copy Markdown/WhatsApp formats.  
-   - Send/publish the brief to see it appended to **Client Request History** along with a post-send confirmation modal.
-4. **Try Live Cross-Device Sync & Freelancer Mode**  
-   - Copy the generated `BR-XXXXXX` share code and open it in the **Freelancer Workspace** (in another tab or device) to inspect contradictions, add follow-up questions, and track project stages.
-5. **Switch Languages**  
-   - Use the language switcher in the header to toggle between **English, Hinglish, Hindi, German, and Russian**.
+1. **Landing Page & Live Audit Preview (`http://localhost:3000`)**  
+   Switch between the **Website**, **Mobile App**, and **Casual Chat** tabs in the Live Audit section to inspect instant gap detection, vague-phrase highlights, and readiness scoring.
+2. **Demo Login & Client Guided Flow**  
+   Click **Get Started**, sign in with the Client demo account, and try:
+   - Typing gibberish (e.g., `asdfghjkl qwert`) to verify instant meaningless-input validation.
+   - Pasting a messy request (or uploading a `.txt`, `.docx`, or `.pdf` file) and analyzing it.
+   - Clicking one-tap clarification chips to fill missing scope items and watching the readiness score and Scope Risk Radar update live.
+3. **Export, Send & Client Request History**  
+   - Download the **Branded PDF Scope Sign-Off** or copy Markdown/WhatsApp formats.
+   - Send the brief to see it appended to **Client Request History** along with the post-send confirmation modal asking whether to return to the homepage or stay.
+4. **Freelancer Demo & Live Cross-Device Sync**  
+   Sign out, click **Explore Freelancer Demo**, sign in with the Freelancer demo account, and inspect incoming briefs, contradictions, stage tracking, and `BR-XXXXXX` live share codes synced via Firebase Firestore.
+5. **Multilingual UI (5 Languages)**  
+   Use the globe button in the top navigation bar to switch seamlessly between **English**, **Hinglish**, **Hindi**, **German**, and **Russian**.
 
 ---
 
-## Tech Stack
+## Key Improvements Delivered
+
+1. **Guided Demo Access & Session Controls**  
+   Role-aware Client/Freelancer login modal matching the app's visual theme with manual credential validation, one-click Auto-fill, instant demo sign-in, and a top-bar Sign out flow.
+2. **Deterministic Input Validation & Quality Guardrails**  
+   Local gibberish and low-signal text detection blocks meaningless inputs before analysis, paired with automatic PII masking (emails/phone numbers), source-quote verification, contradiction detection, and Scope Risk Radar.
+3. **Persistent Client Request History & Post-Send Workflow**  
+   Every sent or live-published brief is automatically appended to Client Request History with status tracking, one-click re-opening, and a post-send navigation modal.
+4. **Branded PDF Sign-Off, Multi-Format Import & Cross-Device Sync**  
+   Direct client-side `.txt` / `.docx` / `.pdf` file parsing, branded PDF scope sign-off generation (`jsPDF`), real-time `BR-XXXXXX` Firestore syncing, and complete 5-language localization.
+
+---
+
+## Available Scripts
+
+| Command | What It Does |
+| --- | --- |
+| `npm run dev` | Starts the Express + Vite full-stack dev server on `http://localhost:3000` |
+| `npm run build` | Builds the optimized production frontend bundle into `dist/` |
+| `npm start` | Runs the production Express server (`server.ts`) |
+| `npm run preview` | Serves the Vite production build locally |
+| `npm run lint` | Runs strict TypeScript type-checking (`tsc --noEmit`) |
+
+---
+
+## Architecture & Project Structure
 
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Motion (`motion/react`), Lucide Icons
-- **Document Parsing & PDF Export:** `pdfjs-dist`, `mammoth` (DOCX), `jsPDF`
-- **Backend & Persistence:** Express (`server.ts` + local JSON store `serverStore.ts`), Firebase Firestore & Auth (`firebase-applet-config.json`, `firestore.rules`)
-
----
-
-## Project Structure
+- **Document Import & Export:** `pdfjs-dist` (PDF parsing), `mammoth` (DOCX parsing), `jsPDF` (Branded PDF Sign-Off)
+- **Backend & Live Sync:** Express (`server.ts` + `serverStore.ts`), Firebase Firestore & Auth (`firebase-applet-config.json`, `firestore.rules`)
 
 ```text
-├── index.html                  # App entry HTML & font configuration
-├── package.json                # Dependencies & npm scripts
-├── server.ts                   # Express API server & Vite dev middleware (port 3000)
+├── index.html                  # HTML entry point & typography setup
+├── package.json                # Dependencies and npm scripts
+├── server.ts                   # Express server + Vite dev middleware (port 3000)
 ├── serverStore.ts              # Local server-side session & brief store
-├── firestore.rules             # Firebase Firestore security rules
+├── firestore.rules             # Firestore security rules for live BR-XXXXXX briefs
 ├── firebase-applet-config.json # Public Firebase client configuration
-├── vite.config.ts              # Vite + Tailwind v4 configuration
+├── vite.config.ts              # Vite + Tailwind v4 build config
 └── src/
-    ├── App.tsx                 # Main application shell & view routing
-    ├── index.css               # Global theme tokens & glass/editorial styles
-    ├── types/
-    │   └── brief.ts            # Shared TypeScript interfaces
-    ├── components/             # UI views (Landing, Client Flow, Freelancer Workspace,
-    │                           # Risk Radar, Contradiction Panel, Request History, etc.)
+    ├── App.tsx                 # Application shell, state orchestration & view routing
+    ├── index.css               # Theme tokens & editorial / liquid-glass styling
+    ├── types/brief.ts          # Shared TypeScript interfaces
+    ├── components/             # UI views (Landing, DemoLoginModal, ClientGuidedFlow,
+    │                           # FreelancerInbox, ScopeRiskRadar, ContradictionPanel,
+    │                           # ClientRequestHistory, HeaderBar, FooterReadme)
     └── lib/
-        ├── ruleDetector.ts     # Deterministic requirement & gap detection engine
+        ├── ruleDetector.ts     # Deterministic requirement & vague-phrase detector
         ├── briefBuilder.ts     # Structured brief assembler
-        ├── contradictionCheck.ts # Scope conflict & timeline/budget contradiction detector
+        ├── contradictionCheck.ts # Timeline, budget & scope contradiction detector
         ├── inputValidation.ts  # Gibberish & low-signal text validator
-        ├── quoteVerify.ts      # Source quote verification engine
-        ├── piiMask.ts          # Automatic PII redaction utilities
-        ├── documentParser.ts   # Client-side .txt / .docx / .pdf parser
+        ├── quoteVerify.ts      # Source quote evidence verifier
+        ├── piiMask.ts          # Automatic email/phone PII redaction
+        ├── documentParser.ts   # Browser-side .txt / .docx / .pdf text extractor
         ├── pdfBriefExport.ts   # Branded PDF Scope Sign-Off generator
-        ├── cloudBriefSync.ts   # Firestore real-time BR-XXXXXX share sync
+        ├── cloudBriefSync.ts   # Real-time Firestore BR-XXXXXX collaboration sync
         ├── clientHistory.ts    # Persistent client request history store
         ├── translations.ts     # 5-language dictionary (EN, Hinglish, HI, DE, RU)
-        └── i18n.tsx            # Localization provider & hook
+        └── i18n.tsx            # Localization context & hook
 ```
 
 ---
 
-## Privacy & Verification Notes
+## Deployment
 
-- **Zero External AI Calls:** Client messages are analyzed locally using deterministic rules—no text is sent to third-party LLM APIs.
-- **Local Storage + Optional Live Sync:** Drafts and request history are stored locally in the browser; publishing a live share code syncs the brief via Firebase Firestore for cross-device collaboration.
-- **Deployment Ready:** Deploying directly to Vercel (static Vite build) works out of the box using `npm run build` with output directory `dist`. For full Express API routes locally or on a Node host, run `npm start`.
+- **Vercel (Static Frontend):** Connect your GitHub repository directly to Vercel using the default Vite preset (`Build Command: npm run build`, `Output Directory: dist`). No environment variables are required.
+- **Node.js Host (Full-Stack):** Run `npm run build` followed by `npm start` (set `PORT` if required by your host).
+
+---
+
+## Roadmap
+
+### Phase 1 — Testing, Auth & Hardening (Near-Term: 2–4 Weeks)
+- Add automated unit and end-to-end test suites (**Vitest + Playwright**) covering rule detection, gibberish filtering, contradiction checks, and PDF generation.
+- Upgrade demo access to full multi-user authentication (email/password + Google sign-in) with persistent cross-device request history per account.
+- Add editable freelancer profiles and custom intake link URLs (`briefready.app/u/<handle>`).
+
+### Phase 2 — Scope Intelligence & Agency Workflows (Mid-Term: 1–3 Months)
+- **Custom Industry Templates:** Pre-built scoping checklists for Web, Mobile, SaaS, Branding, Video, and Marketing retainers.
+- **Versioned Scope Diffs & E-Sign Audit Trail:** Track every change request with side-by-side scope diffs and timestamped approval stamps embedded in the exported PDF.
+- **Estimate & Milestone Breakdown:** Auto-structure deliverables into milestone tables exportable to CSV, Notion, and Linear.
+
+### Phase 3 — Real-World Ecosystem Integrations (Long-Term: 3–6 Months)
+- **Direct Message Intake:** Forward WhatsApp, Slack, or Gmail threads directly into BriefReady to generate a structured scope draft automatically.
+- **Milestone Deposit Links:** Attach Stripe / Razorpay deposit links directly to signed project briefs so work starts as soon as scope is approved.
+- **Agency Team Workspace:** Shared multi-freelancer inbox, assignment routing, and client-facing live status portals.
+
+---
+
+## Privacy & Zero-AI Guarantee
+
+- **100% Local Analysis:** Client messages are parsed and verified deterministically in the browser—no prompts or client data are sent to external LLM APIs.
+- **Transparent Persistence:** Drafts and request history stay in browser storage by default; cross-device live syncing only occurs when a user explicitly publishes a `BR-XXXXXX` share code.
